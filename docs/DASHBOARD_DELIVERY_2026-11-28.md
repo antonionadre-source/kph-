@@ -1,5 +1,7 @@
 # Entrega del área privada de Kraken · 28 de noviembre de 2026
 
+Actualización posterior: el propietario autorizó publicar. La versión y la verificación activa se registran en [la entrega de publicación](DASHBOARD_RELEASE_2026-11-28.md). El texto siguiente describe el estado de la entrega local inicial.
+
 Implementación local en la rama `codex/dashboard-integration-2026-11-28`, sobre `783cf3564657d9c738eb02ea36d3fd3318f3225b`. Se integra exclusivamente el último paquete de dashboard y sus accesos en la aplicación React/Express existente. No se ha publicado, enviado a un remoto ni cambiado ninguna cuenta, secreto o configuración de producción.
 
 ## Resultado
