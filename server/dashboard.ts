@@ -5,18 +5,25 @@ import type {DashboardActor} from './dashboard-service.ts';
 const base='/api/kraken-dashboard';
 const id=/^[A-Za-z0-9_-]{1,128}$/;
 const privateHeaders={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
+const credentialErrorCodes=new Set(['auth/argument-error','auth/invalid-argument','auth/invalid-id-token','auth/id-token-expired','auth/id-token-revoked','auth/user-disabled','auth/user-not-found']);
+const diagnosticErrorCodes=new Set(['auth/argument-error','auth/invalid-argument','auth/invalid-credential','auth/invalid-project-id','auth/internal-error','auth/network-request-failed','auth/insufficient-permission','app/invalid-credential','app/invalid-app-options','app/invalid-argument','app/duplicate-app','app/no-app','app/app-deleted','app/network-error','app/network-timeout','firestore/invalid-argument','firestore/failed-precondition','firestore/permission-denied','firestore/unauthenticated','firestore/unavailable','BOOKING_NOT_CONFIGURED','ERR_MODULE_NOT_FOUND','MODULE_NOT_FOUND','ERR_PACKAGE_PATH_NOT_EXPORTED','ERR_REQUIRE_ESM','ERR_REQUIRE_ASYNC_MODULE','ERR_AMBIGUOUS_MODULE_SYNTAX','ERR_INTERNAL_ASSERTION','ERR_DLOPEN_FAILED','ERR_UNSUPPORTED_DIR_IMPORT','ERR_IMPORT_ATTRIBUTE_MISSING','ERR_REQUIRE_CYCLE_MODULE','ENOENT','EACCES','ECONNRESET','ECONNREFUSED','ENOTFOUND','ETIMEDOUT','EAI_AGAIN']);
 /** UID comes exclusively from a revoked-token check. No browser role, UID or amount is trusted. */
 export function createDashboardHandler({getRuntime,getAuth,validCapture,schedule,clock=Date.now}:{getRuntime:()=>Promise<any>;getAuth:()=>Promise<any>;validCapture:(req:Request,runtime:any)=>boolean;schedule?:any;clock?:()=>number}):RequestHandler{
  return async(req,res)=>{
   res.set(privateHeaders);
+  let phase:'runtime'|'auth'|'verify'|'load'|'write'='runtime';
   try{
    const runtime=await getRuntime();if(!runtime.dashboard||!runtime.store)throw new DashboardError('DASHBOARD_UNAVAILABLE',503);
    const token=/^Bearer ([A-Za-z0-9_.-]{20,8192})$/.exec(req.get('Authorization')||'')?.[1];if(!token)throw new DashboardError('SESSION_REQUIRED',401);
-   const claims=await(await getAuth()).verifyIdToken(token,true).catch(()=>null);
+   phase='auth';const auth=await getAuth();
+   phase='verify';let claims;
+   // The SDK may throw synchronously or reject. Only token errors mean a new session is needed.
+   try{claims=await auth.verifyIdToken(token,true);}catch(error:any){if(credentialErrorCodes.has(error?.code))throw new DashboardError('SESSION_REQUIRED',401);throw error;}
    if(!claims||typeof claims.uid!=='string'||!id.test(claims.uid)||typeof claims.email!=='string')throw new DashboardError('SESSION_REQUIRED',401);
    const actor:DashboardActor={uid:claims.uid,email:claims.email.trim().toLowerCase(),name:typeof claims.name==='string'?claims.name.slice(0,120):claims.email.split('@')[0],verified:claims.email_verified===true,admin:isStaffIdentity({email:claims.email,emailVerified:claims.email_verified===true,admin:claims.admin}),locale:typeof claims.locale==='string'&&['de','en','es','fr','it','pt'].includes(claims.locale.split('-')[0])?claims.locale.split('-')[0]:'de'};
    if(!actor.verified&&!(req.path===base+'/profile'&&req.method==='PATCH'))throw new DashboardError('EMAIL_VERIFICATION_REQUIRED',403);
-   if(req.method==='GET'&&req.path===base+'/dashboard')return res.json({data:await runtime.dashboard.load(actor)});
+   if(req.method==='GET'&&req.path===base+'/dashboard'){phase='load';return res.json({data:await runtime.dashboard.load(actor)});}
+   phase='write';
    if(!['POST','PATCH'].includes(req.method))throw new DashboardError('METHOD_NOT_ALLOWED',405);
    if(req.get('Origin')!==runtime.origin||!validCapture(req,runtime))throw new DashboardError('CSRF_REQUIRED',403);
    if(!req.is('application/json'))throw new DashboardError('JSON_REQUIRED',415);
@@ -47,6 +54,6 @@ export function createDashboardHandler({getRuntime,getAuth,validCapture,schedule
    }
    try{await runtime.dashboard.after(result.effect);}catch{/* State/outbox is durable; never fabricate delivery. */}
    return res.json({data:result.data});
-  }catch(cause:any){const known=cause instanceof DashboardError;const status=known?cause.status:503;return res.status(status).json({error:{code:known?cause.code:'DASHBOARD_UNAVAILABLE',message:known&&cause.status===401?'Inicia sesión para continuar.':known&&cause.status===403?'Verifica tu sesión y permisos antes de continuar.':known&&cause.status===409?'El registro ha cambiado o necesita revisión. Actualiza la vista.':'No se pudo completar la operación. Revisa el estado antes de reintentar.',fields:known?cause.fields:{}}});}
+  }catch(cause:any){const known=cause instanceof DashboardError;const status=known?cause.status:503;if(!known)console.error('[dashboard:unavailable]',{phase,errorCode:diagnosticErrorCodes.has(cause?.code)?cause.code:'unknown'});return res.status(status).json({error:{code:known?cause.code:'DASHBOARD_UNAVAILABLE',message:known&&cause.status===401?'Inicia sesión para continuar.':known&&cause.status===403?'Verifica tu sesión y permisos antes de continuar.':known&&cause.status===409?'El registro ha cambiado o necesita revisión. Actualiza la vista.':'No se pudo completar la operación. Revisa el estado antes de reintentar.',fields:known?cause.fields:{}}});}
  };
 }
