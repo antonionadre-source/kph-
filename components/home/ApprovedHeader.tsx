@@ -23,7 +23,7 @@ export default function ApprovedHeader({ servicesPage = false, page, accountCont
     return publicHref(path, language);
   };
   useEffect(() => {
-    const media = window.matchMedia('(min-width:1081px)');
+    const media = window.matchMedia('(min-width:1280px)');
     const resize = () => { if (media.matches) setOpen(false); };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && open) { setOpen(false); toggle.current?.focus(); }
