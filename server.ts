@@ -79,6 +79,12 @@ async function configureApplication() {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.status(error?.type === 'entity.too.large' ? 413 : 400).json({error:{code:'INVALID_REQUEST',message:'Invalid request.',fields:{}}});
   }) as express.ErrorRequestHandler);
+  app.use('/api/account/auth-email', express.json({ limit: '2kb' }), ((error, _req, res, _next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.status(error?.type === 'entity.too.large' ? 413 : 400).json({ error: { code: 'INVALID_BODY' } });
+  }) as express.ErrorRequestHandler);
   app.use(express.json());
   app.use(booking.middleware);
 
