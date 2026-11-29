@@ -1,6 +1,6 @@
 # Experiencia de cuenta Kraken · revisión
 
-Implementada sobre la aplicación existente. Esta entrega queda en una rama de revisión; no publica en producción ni ejecuta altas, correos, solicitudes o pagos reales.
+Implementada sobre la aplicación existente y publicada el 29-11-2026, tras la autorización posterior del propietario para corregir la mano de Kai y publicar. Véase `docs/ACCOUNT_RELEASE_2026-11-29.md`. Las pruebas no ejecutan altas, correos, solicitudes o pagos reales.
 
 ## Fuentes
 
@@ -13,7 +13,7 @@ Implementada sobre la aplicación existente. Esta entrega queda en una rama de r
 
 - `components/account/experience/`: botón desplegable, textos de seis idiomas y estilos adaptados. La cabecera muestra «Mi cuenta», carga o saludo según la sesión real. El estado aún no resuelto es neutro y no inicia Firebase en la portada.
 - `components/account/AccountAuthPage.tsx`: presentación nueva para acceso, registro, recuperación y verificación, conservando el controlador y las operaciones existentes. El selector usa el idioma global; una operación tardía navega con el idioma actual. La recuperación permanece dentro de `/login`; `/offerte` permite continuar como visitante.
-- `public/account-experience/`: cuatro escenas WebP, 1536 × 1024 y 490.922 bytes en total (93,3 % menos que los PNG). Kai se muestra completo mediante `object-fit: contain`.
+- `public/account-experience/`: cuatro escenas WebP, 1536 × 1024 y 466.558 bytes en total (más de un 93 % menos que los PNG). La escena de acceso incluye la mano reparada. Kai se muestra completo mediante `object-fit: contain`.
 - `components/account/onboarding/`: bienvenida opcional y recorrido de cinco pasos, montado en el área autenticada fuera de sus pestañas. «Ver recorrido» sigue disponible para cuentas existentes. Los pasos preparan vistas; no accionan botones de negocio.
 - `AccountDashboard.tsx`, `DashboardShell.tsx` y `CustomerDashboard.tsx`: montaje estable y destinos visibles reales. Un cambio de UID oculta inmediatamente los datos anteriores y descarta respuestas de la sesión anterior, incluso A → B → A.
 - `src/dashboard/onboarding.ts`, `types.ts`, `http.ts`: adaptador de preferencias por UID y versión 1. Una lectura fallida rechaza; una escritura fallida avisa y deja utilizar la cuenta.
@@ -65,6 +65,6 @@ Las capturas incluyen una barra que identifica la revisión simulada. Esa barra 
 
 ## Integraciones pendientes
 
-Esta mejora usa la sesión y el backend actuales, sin claves ni permisos nuevos. Queda revisar e integrar la rama antes de publicar y comprobar después el flujo autorizado en un entorno de pruebas.
+Esta mejora usa la sesión y el backend actuales, sin claves ni permisos nuevos. Está publicada directamente con Vercel, y la rama queda en GitHub para su integración. La prueba de extremo a extremo con cuentas reales requiere un entorno de pruebas autorizado; no se presenta como realizada en esta revisión.
 
 La activación del envío alternativo de correos de autenticación de la rama base es una tarea separada: continúa desactivada hasta resolver su autorización pendiente. Esta entrega no cambia el proveedor de correo ni confirma envíos nuevos. Tampoco cambia Payrexx, precios, reservas, pagos o reembolsos.
