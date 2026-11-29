@@ -120,6 +120,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
     response.type('html').set('Cache-Control', 'no-store').send(await vite.transformIndexHtml(request.originalUrl, html));
   });
+  app.get('/reference/invoices-live-review/:file',async(request,response,next)=>{
+    if(!['open-es.html','open-fr.html','paid-es.html','cash-fr.html'].includes(request.params.file))return next();
+    const html=await readFile(new URL('../invoices-live-review/'+request.params.file,import.meta.url),'utf8');
+    response.type('html').set('Cache-Control','no-store').send(html);
+  });
   app.use(vite.middlewares);
   const listener = app.listen(4319, '127.0.0.1', () => console.log(REVIEW_ORIGIN + '/reference/invoices-test-review/index.html'));
   const close = () => { listener.close(); void vite.close(); };

@@ -340,6 +340,10 @@ const base = {
   }
 } as const;
 const extra = {
+  realTotals: ['Echte Beträge: TEST-Rechnungen sind nicht enthalten.', 'Real amounts: TEST invoices are excluded.', 'Importes reales: no incluyen las facturas TEST.', 'Montantes reais: excluem as faturas TEST.', 'Importi reali: le fatture TEST sono escluse.', 'Montants réels : les factures TEST sont exclues.'],
+  onlinePayLive: ['Mit Payrexx bezahlen', 'Pay with Payrexx', 'Pagar con Payrexx', 'Pagar com Payrexx', 'Pagare con Payrexx', 'Payer avec Payrexx'],
+  verifiedAt: ['Zahlung geprüft am', 'Payment verified on', 'Pago verificado el', 'Pagamento verificado em', 'Pagamento verificato il', 'Paiement vérifié le'],
+  paymentNotReady: ['Die Zahlung ist für diese Rechnung noch nicht verfügbar. Prüfen Sie den Status Ihres Auftrags.', 'Payment is not available for this invoice yet. Check the status of your service.', 'El pago todavía no está disponible para esta factura. Consulte el estado de su encargo.', 'O pagamento ainda não está disponível para esta fatura. Consulte o estado do seu serviço.', 'Il pagamento non è ancora disponibile per questa fattura. Consulti lo stato del suo servizio.', 'Le paiement n’est pas encore disponible pour cette facture. Consultez le statut de votre prestation.'],
   listIntro: ['Die Rechnungen Ihrer bestätigten Aufträge.', 'Invoices for your confirmed services.', 'Las facturas de sus encargos confirmados.', 'As faturas dos seus serviços confirmados.', 'Le fatture dei suoi servizi confermati.', 'Les factures de vos prestations confirmées.'],
   empty: ['Keine Rechnungen verfügbar.', 'No invoices available.', 'No hay facturas disponibles.', 'Não há faturas disponíveis.', 'Nessuna fattura disponibile.', 'Aucune facture disponible.'],
   signIn: ['Melden Sie sich an, um Ihre Rechnungen zu öffnen.', 'Sign in to access your invoices.', 'Acceda a su cuenta para ver sus facturas.', 'Entre na sua conta para ver as faturas.', 'Acceda al suo account per vedere le fatture.', 'Connectez-vous pour consulter vos factures.'],
