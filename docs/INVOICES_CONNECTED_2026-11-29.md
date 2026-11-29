@@ -37,9 +37,10 @@ no se han eliminado sus guardas ni publicado sus cuentas o rutas de revisión.
   estado, la supresión y la vigencia después de la lectura del archivo.
   Los resultados de envío inciertos siguen sin repetirse automáticamente.
 - Los correos antiguos, extras o acuerdos no representables siguen su flujo
-  habitual sin adjunto nuevo ni emisión retroactiva. Los fallos temporales de
-  preparación documental no suprimen el correo HTML habitual; los controles de
-  destinatario, modo e integridad siguen cerrados.
+  habitual sin adjunto nuevo ni emisión retroactiva. Si un adjunto nuevo todavía
+  no puede prepararse, se conserva el correo HTML sin prometer el PDF. La lectura
+  de un adjunto ya fijado en el outbox mantiene sus controles y requiere revisión
+  si no puede completarse. Destinatario, modo e integridad siguen protegidos.
 - El panel incluye Facturas para clientes y Caja para administradores, con seis
   idiomas y listas/tarjetas adaptadas a móvil. TEST se etiqueta por documento y
   no se suma en la caja real. Las descargas se habilitan tras verificar el archivo.
@@ -85,3 +86,29 @@ la versión candidata y el dominio antes de dar la publicación por terminada.
 Los resultados y capturas de cada paso quedan en el directorio de salida de la
 tarea; no deben confundirse los mocks con una transacción real de Payrexx o una
 entrega confirmada de Resend.
+
+## Publicación verificada
+
+Publicado en `https://krakenpfm.ch` con el código `c36667c`.
+Deployment: `dpl_FgzXuNvpy3T9ERcpqtJ2RXaAYaUh`.
+Candidato: `https://kpfm-4ra81ev09-antonionadre2-5701s-projects.vercel.app`.
+Versión anterior conservada: `dpl_2iqLcD9MCsQVCMkx8jjEGn36Z6Ez`.
+Código subido: PR 31 de antonionadre2-dev/kph-, apilado sobre PR 30.
+
+583 comprobaciones HTTP correctas en el candidato y otras 583 en el dominio,
+incluidos todos los recursos estáticos por hash, seis idiomas y protección de
+facturas/PDF frente a peticiones sin sesión. La configuración pública confirma
+reservas, pagos, correo y facturas disponibles en modo LIVE. El deployment del
+dominio se comprobó después de promover la versión candidata.
+
+Con la sesión de Kraken abierta se recargó la página publicada, se abrió
+Facturas y se obtuvo la lista privada sin errores. Esa cuenta no tiene facturas
+emitidas, por lo que muestra el estado vacío correcto. No se crearon registros
+reales para llenar la captura. Se comprobó ancho de 1.280 px y ancho CSS real de
+375 px sin desbordamiento. La captura móvil de esta herramienta usa una superficie
+escalada; la evidencia de ancho se conserva aparte. Se restauraron las opciones
+de visualización al terminar.
+
+No se ha hecho un pago real ni enviado una factura real de prueba en esta entrega.
+La validación externa de una operación Payrexx TEST y su entrega con adjuntos
+continúa pendiente de un entorno de pruebas y una transacción controlada.
