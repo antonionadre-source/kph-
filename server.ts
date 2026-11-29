@@ -45,9 +45,10 @@ async function configureApplication() {
     } else if ((!path.extname(req.path) || req.path.startsWith('/api/')) && !getPageSeo(req.originalUrl).indexable) {
       res.setHeader("X-Robots-Tag", "noindex, follow");
     }
-    if (['/quote', '/quote-demo', '/customer-access', '/login', '/register', '/dashboard', '/admin'].includes(toLegacyPath(req.path))) {
+    if (['/quote', '/quote-demo', '/customer-access', '/login', '/register', '/dashboard', '/admin', '/auth/action'].includes(toLegacyPath(req.path))) {
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('Cache-Control', 'private, no-store');
+      if (toLegacyPath(req.path) === '/auth/action') res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
     next();
   });
