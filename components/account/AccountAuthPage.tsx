@@ -177,6 +177,13 @@ export function AccountAuthView(props: AccountAuthViewProps) {
   const { mode, onNavigate, name = '', email = '', password = '', locale = accountLocale(language), busy = false, loading = false, checkingAccess = false, accessEnabled = false, hasAccessLink = false, error = '', notice = '' } = props;
   const passwordReset = mode === 'login' && props.passwordReset === true;
   const [showPassword, setShowPassword] = useState(false);
+  const formHeading = useRef<HTMLHeadingElement | null>(null), previousReset = useRef(passwordReset);
+  useEffect(() => {
+    if (previousReset.current === passwordReset) return;
+    previousReset.current = passwordReset;
+    // Announce the new form and keep its first field in view after the shorter recovery panel replaces sign-in.
+    formHeading.current?.focus();
+  }, [passwordReset]);
   const help = (key: Parameters<typeof signInHelpText>[1]) => signInHelpText(language, key);
   const setName = props.onNameChange || (() => {}), setEmail = props.onEmailChange || (() => {}), setPassword = props.onPasswordChange || (() => {}), setLocale = props.onLocaleChange || (() => {});
   const submit = props.onSubmit || ((event: FormEvent) => event.preventDefault());
@@ -192,7 +199,7 @@ export function AccountAuthView(props: AccountAuthViewProps) {
   return <div className="kr-account" lang={accountLocale(language)}><main className="auth-layout" id="main">
     <section className="auth-story"><Brand light href={href('/')}/><div className="auth-story-copy"><span className="eyebrow">{t('space')}</span><h1>{t('prepared')}</h1><p>{t('intro')}</p><div className="auth-benefits"><span><Icon name="home"/>{t('benefitHome')}</span><span><Icon name="calendar"/>{t('benefitStatus')}</span><span><Icon name="shield"/>{t('benefitPay')}</span></div></div><img className="auth-kai" src="/dashboard-approved/kai.webp" width="1254" height="1254" style={{height: 'auto'}} alt={t('kaiAlt')}/></section>
     <section className="auth-panel"><div className="auth-error-actions"><a className="back-link" href={href('/')} onClick={e => link(e, '/')}>{t('website')}</a><select className="account-language" aria-label={t('interfaceLanguage')} value={accountLocale(language)} onChange={e => setLanguage(e.target.value as Locale)}>{locales.map(value => <option value={value} key={value}>{localeNames[value]}</option>)}</select></div>
-      <div className="auth-form-card"><span className="icon-tile"><Icon name="user" size={30}/></span><h2>{passwordReset ? help('resetTitle') : t(title)}</h2><p className="muted">{passwordReset ? help('resetIntro') : hasAccessLink ? t('confirmEmail') : t(intro)}</p>
+      <div className="auth-form-card"><span className="icon-tile"><Icon name="user" size={30}/></span><h2 ref={formHeading} tabIndex={-1}>{passwordReset ? help('resetTitle') : t(title)}</h2><p className="muted">{passwordReset ? help('resetIntro') : hasAccessLink ? t('confirmEmail') : t(intro)}</p>
         {mode === 'customer-access' && checkingAccess && <p role="status" className="info-note">{t('accessChecking')}</p>}
         {mode === 'customer-access' && !checkingAccess && !accessEnabled && !hasAccessLink && <p className="info-note">{t('accessDisabled')}</p>}
         <form onSubmit={submit} className="stack" aria-busy={busy}>
