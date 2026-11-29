@@ -36,7 +36,7 @@ También se publica el menú «Mi cuenta», las escenas de autenticación y el r
 
 El verificador inicial señaló dos falsos fallos: un nombre de archivo con signos `%` literales y un HTML público existente. Se corrigieron la codificación de URL y la aceptación de HTML por hash exacto, y ambos pasaron la repetición dirigida. No requirieron cambios del sitio. Producción se verificó con el comprobador corregido.
 
-La captura posterior a la promoción quedó limitada por tiempos de espera del navegador integrado, que también afectaron a la pestaña local. Las capturas adjuntas corresponden a la revisión local previa; el contenido del recurso y el código publicados están comprobados por HTTP. No se afirma una nueva prueba visual remota ni un registro, correo o pago real.
+Después de una interrupción del navegador se completó la revisión visual del acceso publicado a 1280 px: Kai y la mano reparada visibles, imagen cargada con object-fit: contain y sin errores de consola. La revisión de 375 px se realizó localmente; el cambio de ancho remoto no se aplicó y no se presenta como una nueva prueba móvil en producción. No se realizó un registro, correo o pago real.
 
 ## Evidencias y pendientes
 
