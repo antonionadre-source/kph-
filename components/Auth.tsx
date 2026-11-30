@@ -5,6 +5,7 @@ import { isStaffIdentity, needsAuthSession } from '../src/auth/access';
 import { useTranslation } from '../i18n';
 import { publicHref } from '../src/routing/site-paths';
 import { registerAccountWithVerification, type VerificationEmailStatus } from '../src/auth/sign-in-help';
+import { clearRegistrationDraft } from '../src/account/registration-draft';
 
 interface User { name: string; email: string; uid?: string; emailVerified: boolean; staff: boolean }
 interface AuthContextType {
@@ -82,7 +83,7 @@ export const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
   };
   const loginWithGoogle = () => controller.authenticate(async sdk => (await sdk.signInWithPopup(sdk.auth, new sdk.GoogleAuthProvider())).user);
   const loginWithEmailLink = createEmailLinkLogin(controller);
-  const logout = () => controller.logout();
+  const logout = () => { clearRegistrationDraft(); return controller.logout(); };
   return <AuthContext.Provider value={{ user, loading, resolved, login, loginWithGoogle, loginWithEmailLink, logout, register }}>{children}</AuthContext.Provider>;
 };
 export function useAuth(): AuthContextType {
