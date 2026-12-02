@@ -5,7 +5,7 @@ export const DASHBOARD_PREVIEW_MAX_AGE=12*60*60*1000;
 type StorageLike=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 export interface DashboardPreview {
  uid:string;savedAt:number;name:string;locale:Locale;
- homes:{id:string;name:string;city:string;rooms:number;areaM2:number}[];
+ homes:{id:string;name:string;city:string}[];
  nextService:null|{reference:string;service:ServiceId;requestedStart:string;confirmedStart:string|null;status:OrderStatus};
 }
 const locales=['de','en','es','pt','it','fr'],services=['windows','regular','deep','moveout','moving','construction'];
@@ -21,7 +21,7 @@ export function dashboardPreview(data:DashboardData,now=Date.now()):DashboardPre
  const future=active.filter(b=>Date.parse(b.confirmedStart||b.requestedStart)>=now).sort((a,b)=>Date.parse(a.confirmedStart||a.requestedStart)-Date.parse(b.confirmedStart||b.requestedStart));
  const next=future[0]||active.filter(b=>b.status==='requested'||b.status==='date_proposed').sort((a,b)=>Date.parse(b.requestedStart)-Date.parse(a.requestedStart))[0];
  return {uid:data.session.uid,savedAt:now,name:data.session.name.slice(0,160),locale:data.session.locale,
-  homes:data.properties.filter(p=>p.ownerId===data.session.uid&&!p.archived).slice(0,6).map(p=>({id:p.id,name:p.name.slice(0,160),city:p.city.slice(0,160),rooms:p.rooms,areaM2:p.areaM2})),
+  homes:data.properties.filter(p=>p.ownerId===data.session.uid&&!p.archived).slice(0,6).map(p=>({id:p.id,name:p.name.slice(0,160),city:p.city.slice(0,160)})),
   nextService:next?{reference:next.reference,service:next.service,requestedStart:next.requestedStart,confirmedStart:next.confirmedStart,status:next.status}:null};
 }
 export function clearDashboardPreview(storage?:StorageLike|null):void {
@@ -37,8 +37,7 @@ export function readDashboardPreview(uid:string,storage?:StorageLike|null,now=Da
   if(!object(v)||!keys(v,['uid','savedAt','name','locale','homes','nextService'])||v.uid!==uid||!text(v.name,160)||!locales.includes(v.locale as string)
    ||typeof v.savedAt!=='number'||!Number.isFinite(v.savedAt)||v.savedAt>now+60000||now-v.savedAt>DASHBOARD_PREVIEW_MAX_AGE
    ||!Array.isArray(v.homes)||v.homes.length>6)throw Error('INVALID_PREVIEW');
-  for(const h of v.homes)if(!object(h)||!keys(h,['id','name','city','rooms','areaM2'])||!text(h.id,128)||!text(h.name,160)||!text(h.city,160)
-   ||typeof h.rooms!=='number'||!Number.isFinite(h.rooms)||h.rooms<0||typeof h.areaM2!=='number'||!Number.isFinite(h.areaM2)||h.areaM2<0)throw Error('INVALID_HOME');
+  for(const h of v.homes)if(!object(h)||!keys(h,['id','name','city'])||!text(h.id,128)||!text(h.name,160)||!text(h.city,160))throw Error('INVALID_HOME');
   if(v.nextService!==null){const b=v.nextService;if(!object(b)||!keys(b,['reference','service','requestedStart','confirmedStart','status'])||!text(b.reference,128)||!services.includes(b.service as string)
    ||!states.includes(b.status as string)||!date(b.requestedStart)||b.confirmedStart!==null&&!date(b.confirmedStart))throw Error('INVALID_SERVICE');}
   return v as unknown as DashboardPreview;

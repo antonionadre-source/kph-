@@ -15,7 +15,7 @@ function store(){const values=new Map<string,string>();return{values,getItem:(k:
 test('tab preview is an explicit display-only allowlist and picks the actual future service',()=>{
  const data=record(),storage=store();writeDashboardPreview(data,storage,now);
  const raw=storage.getItem(DASHBOARD_PREVIEW_KEY)!;
- for(const excluded of ['private@example.test','9900','12345','paidCents','paymentStatus','price','capabilities','Foreign home','invoice','token'])assert.ok(!raw.includes(excluded),excluded);
+ for(const excluded of ['private@example.test','9900','12345','paidCents','paymentStatus','price','capabilities','Foreign home','invoice','token','"rooms"','"areaM2"'])assert.ok(!raw.includes(excluded),excluded);
  const view=readDashboardPreview('customer-a',storage,now)!;
  assert.equal(view.nextService?.reference,'NEXT');assert.equal(view.homes.length,1);assert.equal(view.locale,'es');
  assert.equal(dashboardPreview({...data,session:{...data.session,role:'admin'}},now),null);
