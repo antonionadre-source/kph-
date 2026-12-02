@@ -41,18 +41,20 @@ export function fetchAccountAccess(path: '/api/kraken-dashboard/access/config' |
 
 export default function AccountAuthPage({ mode, onNavigate, returnTo }: Props) {
   const { language } = useTranslation();
-  const { login, register, loginWithGoogle, loginWithEmailLink, logout, loading } = useAuth();
+  const { login, register, loginWithGoogle, prepareGoogleLogin, dedicatedGoogleLogin, loginWithEmailLink, logout, loading } = useAuth();
   const t = (key: AccountKey) => accountText(language, key);
   const [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState('');
   useEffect(() => { if (mode !== 'register') return; const draft = readRegistrationDraft(); if (draft) { setName(draft.name); setEmail(draft.email); } }, [mode]);
   const [locale, setLocale] = useState<Locale>(() => accountLocale(language)), [localeEdited, setLocaleEdited] = useState(false);
   const [busy, setBusy] = useState(false), [errorKey, setErrorKey] = useState<AccountKey | null>(null), [noticeKey, setNoticeKey] = useState<AccountKey | null>(null);
   const [passwordReset, setPasswordReset] = useState(false), [resetSent, setResetSent] = useState(false);
-  const [authFailure, setAuthFailure] = useState<ReturnType<typeof signInErrorKey> | null>(null);
+  const [authFailure, setAuthFailure] = useState<ReturnType<typeof signInErrorKey> | 'googleCancelled' | null>(null);
+  const [googlePreparation, setGooglePreparation] = useState<'loading' | 'ready' | 'failed'>(dedicatedGoogleLogin ? 'loading' : 'ready');
   const [checkingAccess, setCheckingAccess] = useState(mode === 'customer-access');
   const [accessEnabled, setAccessEnabled] = useState(false), [hasAccessLink, setHasAccessLink] = useState(false);
   const alive = useRef(true), generation = useRef(0), requestController = useRef<AbortController | null>(null);
   const operationPending = useRef(false);
+  const googleController = useRef<AbortController | null>(null);
   const accessLink = useRef('');
   const accessAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const destination = accountReturnPath(returnTo);
@@ -62,8 +64,17 @@ export default function AccountAuthPage({ mode, onNavigate, returnTo }: Props) {
 
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; generation.current++; requestController.current?.abort(); accessLink.current = ''; };
+    return () => { alive.current = false; generation.current++; requestController.current?.abort(); googleController.current?.abort(); accessLink.current = ''; };
   }, []);
+  useEffect(() => {
+    let current = true;
+    if (!dedicatedGoogleLogin || mode === 'customer-access' || passwordReset) { setGooglePreparation('ready'); return; }
+    setGooglePreparation('loading');
+    void prepareGoogleLogin().then(() => { if (current) setGooglePreparation('ready'); }).catch(error => {
+      if (current) { setGooglePreparation('failed'); setAuthFailure(signInErrorKey(error)); }
+    });
+    return () => { current = false; googleController.current?.abort(); };
+  }, [mode, passwordReset, dedicatedGoogleLogin, prepareGoogleLogin]);
   useEffect(() => { if (!localeEdited) setLocale(accountLocale(language)); }, [language, localeEdited]);
   useEffect(() => {
     const ticket = ++generation.current;
@@ -172,19 +183,34 @@ export default function AccountAuthPage({ mode, onNavigate, returnTo }: Props) {
   }
   async function googleLogin() {
     if (operationPending.current || busy || loading) return;
+    if (googlePreparation !== 'ready') {
+      if (googlePreparation === 'loading') return;
+      // Retrying preparation never opens a popup after an await. A fresh click starts Google.
+      const ticket = generation.current;
+      setGooglePreparation('loading'); setAuthFailure(null);
+      try { await prepareGoogleLogin(); if (alive.current && ticket === generation.current) setGooglePreparation('ready'); }
+      catch (error) { if (alive.current && ticket === generation.current) { setGooglePreparation('failed'); setAuthFailure(signInErrorKey(error)); } }
+      return;
+    }
     operationPending.current = true;
     const ticket = generation.current; setBusy(true); setErrorKey(null); setAuthFailure(null); setNoticeKey(null);
-    try { const [{auth},sdk]=await Promise.all([import('../../src/auth/firebase-client'),import('firebase/auth')]);await configureAccountPersistence(auth,sdk);await loginWithGoogle(); if (alive.current && ticket === generation.current) { setPassword(''); navigateReturn(destination); } }
-    catch { if (alive.current && ticket === generation.current) setErrorKey('authError'); }
+    const controller = new AbortController(); googleController.current = controller;
+    try { await loginWithGoogle(controller.signal); if (alive.current && ticket === generation.current) { setPassword(''); navigateReturn(destination); } }
+    catch (error) {
+      if (alive.current && ticket === generation.current) {
+        const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
+        setAuthFailure(['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/operation-cancelled'].includes(String(code)) ? 'googleCancelled' : code === 'auth/popup-blocked' ? 'unavailable' : signInErrorKey(error));
+      }
+    }
     finally { operationPending.current = false; if (alive.current) setBusy(false); }
   }
-  return <AccountAuthView mode={mode} onNavigate={onNavigate} name={name} email={email} password={password} locale={locale} busy={busy} loading={loading} checkingAccess={checkingAccess} accessEnabled={accessEnabled} hasAccessLink={hasAccessLink} passwordReset={passwordReset} resetSent={resetSent} onPasswordResetChange={value => { if (!busy && !operationPending.current) { setPasswordReset(value); setPassword(''); } }} error={authFailure ? signInHelpText(language, authFailure) : errorKey ? t(errorKey) : ''} notice={resetSent ? signInHelpText(language, 'resetNotice') : noticeKey ? t(noticeKey) : ''} onNameChange={setName} onEmailChange={setEmail} onPasswordChange={setPassword} onLocaleChange={value => { setLocaleEdited(true); setLocale(value); }} onSubmit={submit} onGoogleLogin={googleLogin}/>;
+  return <AccountAuthView mode={mode} onNavigate={onNavigate} name={name} email={email} password={password} locale={locale} busy={busy} loading={loading} googlePreparing={googlePreparation === 'loading'} googlePrepareFailed={googlePreparation === 'failed'} checkingAccess={checkingAccess} accessEnabled={accessEnabled} hasAccessLink={hasAccessLink} passwordReset={passwordReset} resetSent={resetSent} onPasswordResetChange={value => { if (!busy && !operationPending.current) { setPasswordReset(value); setPassword(''); } }} error={authFailure === 'googleCancelled' ? authCopy[accountLocale(language)].googleCancelled : authFailure ? signInHelpText(language, authFailure) : errorKey ? t(errorKey) : ''} notice={resetSent ? signInHelpText(language, 'resetNotice') : noticeKey ? t(noticeKey) : ''} onNameChange={setName} onEmailChange={setEmail} onPasswordChange={setPassword} onLocaleChange={value => { setLocaleEdited(true); setLocale(value); }} onSubmit={submit} onGoogleLogin={googleLogin}/>;
 }
 
 export type AccountAuthViewProps = {
   mode: AccessMode; onNavigate(path: string): void;
   name?: string; email?: string; password?: string; locale?: Locale;
-  busy?: boolean; loading?: boolean; checkingAccess?: boolean; accessEnabled?: boolean; hasAccessLink?: boolean;
+  busy?: boolean; loading?: boolean; googlePreparing?: boolean; googlePrepareFailed?: boolean; checkingAccess?: boolean; accessEnabled?: boolean; hasAccessLink?: boolean;
   error?: string; notice?: string;
   passwordReset?: boolean; resetSent?: boolean; onPasswordResetChange?(value: boolean): void;
   onNameChange?(value: string): void; onEmailChange?(value: string): void; onPasswordChange?(value: string): void; onLocaleChange?(value: Locale): void;
@@ -230,7 +256,7 @@ export function AccountAuthView(props: AccountAuthViewProps) {
         {mode === 'customer-access' && checkingAccess && <p role="status" className="ka-message">{t('accessChecking')}</p>}
         {mode === 'customer-access' && !checkingAccess && !accessEnabled && !hasAccessLink && <p className="ka-message">{t('accessDisabled')}</p>}
         {!resetSent && <>
-          {mode !== 'customer-access' && !passwordReset && props.onGoogleLogin && <><button type="button" className="ka-button ka-google" disabled={busy || loading} onClick={() => void props.onGoogleLogin?.()}><span className="ka-google-letter" aria-hidden="true">G</span>{t('googleSignIn')}</button><div className="ka-divider"><span>{copy.separator}</span></div></>}
+          {mode !== 'customer-access' && !passwordReset && props.onGoogleLogin && <><button type="button" className="ka-button ka-google" disabled={busy || loading || props.googlePreparing} aria-busy={props.googlePreparing || busy} onClick={() => void props.onGoogleLogin?.()}><span className="ka-google-letter" aria-hidden="true">G</span>{props.googlePrepareFailed ? t('retry') : t('googleSignIn')}</button><div className="ka-divider"><span>{copy.separator}</span></div></>}
           <form onSubmit={submit} className="ka-form" aria-busy={busy}>
             {mode === 'register' && <label className="ka-field"><span>{t('name')}</span><input name="name" value={name} onChange={event => setName(event.target.value)} required minLength={1} maxLength={120} autoComplete="name" disabled={busy}/></label>}
             <label className="ka-field"><span>{t('email')}</span><input name="email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} onChange={event => setEmail(event.target.value)} required maxLength={254} autoComplete="email" disabled={busy || (mode === 'customer-access' && !hasAccessLink && !accessEnabled)}/></label>
