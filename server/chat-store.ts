@@ -1,0 +1,71 @@
+import crypto from 'node:crypto';
+import type {Firestore} from 'firebase-admin/firestore';
+import {DashboardError,canonicalHash} from './dashboard-domain.ts';
+
+export const CHAT_COLLECTIONS = {
+  conversations:'kraken_chat_conversations', private:'kraken_chat_private',
+  settings:'kraken_chat_settings', operations:'kraken_chat_operations',
+  rates:'kraken_chat_rates', audit:'kraken_chat_audit', email:'kraken_chat_email_jobs',
+} as const;
+export const chatMessagesPath=(uid:string)=>`${CHAT_COLLECTIONS.conversations}/${uid}/messages`;
+export interface ChatTransaction {
+  get(collection:string,id:string):Promise<any|null>;
+  set(collection:string,id:string,value:any):void;
+  create(collection:string,id:string,value:any):void;
+}
+export interface ChatStore {
+  get(collection:string,id:string):Promise<any|null>;
+  conversations():Promise<any[]>;
+  messages(uid:string,before?:number):Promise<any[]>;
+  legacyMessages(uid:string):Promise<any[]>;
+  transact(actor:string,operation:string,key:string,payload:any,work:(tx:ChatTransaction)=>Promise<any>):Promise<{replay:boolean;data:any}>;
+}
+const clean=(value:any)=>JSON.parse(JSON.stringify(value));
+/** New chat data lives only in the isolated TEST database supplied by the runtime. */
+export function createChatStore(db:Firestore):ChatStore {
+  if(!/^demo-kraken-chat[-\w]*$/.test((db as any).projectId||'')||!/^(?:127\.0\.0\.1|localhost):\d{2,5}$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw new DashboardError('CHAT_TEST_ONLY',503);
+  const col=(name:string)=>db.collection(name);
+  async function all(query:any){
+    const result:any[]=[];let cursor:any;
+    do {
+      const page=await (cursor?query.startAfter(cursor):query).limit(250).get();
+      result.push(...page.docs.map((doc:any)=>({...doc.data(),id:doc.id})));cursor=page.size===250?page.docs.at(-1):null;
+    }while(cursor);
+    return result;
+  }
+  return {
+    async get(name,id){return(await col(name).doc(id).get()).data()||null;},
+    async conversations(){return(await col(CHAT_COLLECTIONS.conversations).orderBy('updatedAt','desc').limit(200).get()).docs.map(doc=>doc.data());},
+    async messages(uid,before){let q:any=col(chatMessagesPath(uid)).orderBy('sequence','desc');if(before!==undefined)q=q.where('sequence','<',before);return(await q.limit(51).get()).docs.map((doc:any)=>doc.data());},
+    async legacyMessages(uid){
+      const bookings=await all(col('kraken_bookings').where('ownerUid','==',uid).orderBy('__name__'));
+      const rows:any[]=[];
+      for(const booking of bookings){
+        // A TEST runtime never reads a live booking's messages into its conversation.
+        if(booking.ownerUid!==uid||booking.bookingId!==booking.id||!(booking.mode==='test'||booking.isTest===true||booking.dashboard?.isTest===true))continue;
+        const messages=await all(col('kraken_dashboard_messages').where('bookingId','==',booking.id).orderBy('__name__'));
+        rows.push(...messages.filter(row=>row.bookingId===booking.id).map(row=>({...row,ownerUid:uid})));
+      }
+      return rows;
+    },
+    async transact(actor,operation,key,payload,work){
+      const operationId=crypto.createHash('sha256').update(`${actor}\n${operation}\n${key}`).digest('hex');
+      const operationRef=col(CHAT_COLLECTIONS.operations).doc(operationId),fingerprint=canonicalHash(payload);
+      return db.runTransaction(async native=>{
+        const previous=(await native.get(operationRef)).data();
+        if(previous){if(previous.fingerprint!==fingerprint)throw new DashboardError('IDEMPOTENCY_MISMATCH',409);return{replay:true,data:previous.data};}
+        const writes:{name:string;id:string;value:any;create:boolean}[]=[];
+        const tx:ChatTransaction={
+          get:async(name,id)=>(await native.get(col(name).doc(id))).data()||null,
+          set:(name,id,value)=>{writes.push({name,id,value:clean(value),create:false});},
+          create:(name,id,value)=>{writes.push({name,id,value:clean(value),create:true});},
+        };
+        const data=await work(tx);
+        // Buffer writes until every authorization/rate/idempotency read has finished.
+        for(const item of writes){const ref=col(item.name).doc(item.id);if(item.create)native.create(ref,item.value);else native.set(ref,item.value);}
+        native.create(operationRef,clean({id:operationId,actor,operation,fingerprint,data,createdAt:new Date().toISOString(),isTest:true}));
+        return{replay:false,data};
+      });
+    },
+  };
+}

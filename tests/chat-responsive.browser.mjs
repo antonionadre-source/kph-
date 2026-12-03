@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {startChrome} from './helpers/chrome-cdp.mjs';
+const origin=process.env.KRAKEN_CHAT_TEST_ORIGIN||'http://127.0.0.1:4339';
+if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw new Error('Local TEST fixture required');
+const out=process.env.KRAKEN_CHAT_TEST_EVIDENCE;const browser=await startChrome(),results=[];
+async function save(name){if(out){await mkdir(out,{recursive:true});await writeFile(out+'/'+name+'.png',await browser.screenshot());}}
+async function open(identity,language,width,height){await browser.viewport(width,height);await browser.send('Page.navigate',{url:origin+`/__kraken_chat_test?identity=${identity}&lang=${language}`});await browser.waitFor("Boolean(document.querySelector('.customer-page,.admin-page'))",15000);}
+try{
+ for(const language of ['de','en','es','pt','it','fr']){
+  await open('chat-client-b',language,375,812);await browser.evaluate("document.querySelector('.kr-chat-launcher').click();true");await browser.waitFor("Boolean(document.querySelector('dialog.kr-chat-dialog[open]'))");await browser.waitFor("Boolean(document.querySelector('.kr-chat-message p'))");await new Promise(resolve=>setTimeout(resolve,350));
+  const metrics=await browser.evaluate("({language:document.querySelector('.kr-account').lang,width:innerWidth,bodyWidth:document.documentElement.scrollWidth,dialog:(()=>{const r=document.querySelector('.kr-chat-dialog').getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}})(),cautionBottom:document.querySelector('.kr-chat-caution').getBoundingClientRect().bottom,fonts:{body:parseFloat(getComputedStyle(document.querySelector('.kr-chat-message p')).fontSize),caution:parseFloat(getComputedStyle(document.querySelector('.kr-chat-caution')).fontSize),label:parseFloat(getComputedStyle(document.querySelector('.kr-chat-composer>label:not(.kr-chat-booking)')).fontSize),time:parseFloat(getComputedStyle(document.querySelector('.kr-chat-message time')).fontSize)},controls:[...document.querySelectorAll('dialog button,dialog select')].map(e=>({label:e.getAttribute('aria-label')||e.textContent,height:e.getBoundingClientRect().height,width:e.getBoundingClientRect().width})),text:document.querySelector('.kr-chat-thread').innerText})");
+  assert.equal(metrics.bodyWidth,375);assert.equal(metrics.dialog.width,375);assert.equal(metrics.dialog.height,812);assert.ok(metrics.cautionBottom<=metrics.dialog.bottom);assert.ok(metrics.fonts.body>=16);assert.ok(metrics.fonts.caution>=14);assert.ok(metrics.fonts.label>=14);assert.ok(metrics.fonts.time>=12);assert.ok(metrics.controls.every(row=>row.width>=44&&row.height>=44));
+  results.push({test:'customer mobile '+language,pass:true,...metrics});await save('customer-chat-'+language+'-375-final');
+  await browser.send('Page.bringToFront');await browser.send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:53});await browser.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:53});await browser.waitFor("!document.querySelector('dialog.kr-chat-dialog[open]')");assert.equal(await browser.evaluate("document.activeElement===document.querySelector('.kr-chat-launcher')"),true);
+ }
+ for(const [language,width,height] of [['es',390,844],['de',390,844],['es',1280,900]]){
+  await open('chat-owner',language,width,height);await browser.waitFor("document.querySelectorAll('.kr-chat-inbox-row').length>=2");await new Promise(resolve=>setTimeout(resolve,350));await save(`owner-inbox-${language}-${width}-final`);
+  await browser.evaluate("[...document.querySelectorAll('.kr-chat-inbox-row')].find(e=>e.innerText.includes('Bruno TEST')).click();true");await browser.waitFor("Boolean(document.querySelector('.kr-chat-thread'))");await new Promise(resolve=>setTimeout(resolve,350));
+  const metrics=await browser.evaluate("({width:innerWidth,bodyWidth:document.documentElement.scrollWidth,thread:(()=>{const r=document.querySelector('.kr-chat-thread').getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})(),railVisible:!!document.querySelector('.kr-chat-customer-rail')&&getComputedStyle(document.querySelector('.kr-chat-customer-rail')).display!=='none',errors:[...document.querySelectorAll('[role=alert]')].map(e=>e.innerText)})");assert.equal(metrics.bodyWidth,width);assert.deepEqual(metrics.errors,[]);if(width===390){assert.equal(metrics.thread.width,390);assert.equal(metrics.thread.height,844);}else assert.equal(metrics.railVisible,true);
+  results.push({test:`owner ${language} ${width}`,pass:true,...metrics});await save(`owner-thread-${language}-${width}-final`);
+ }
+ if(out)await writeFile(out+'/ui-qa-final.json',JSON.stringify(results,null,2));console.log(JSON.stringify(results.map(({text,controls,...row})=>row),null,2));
+}finally{await browser.close();}
