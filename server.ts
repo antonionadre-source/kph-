@@ -19,6 +19,8 @@ import { createKaiAssistantHandler } from "./server/kaiAssistant.ts";
 import { createContactRoutingHandlers } from "./src/contact/routing-server.ts";
 import { createContactIntakeHandlers } from "./server/contact-intake.ts";
 import { createBookingHandlers } from "./server/booking.ts";
+import { createConnectedChatTestHandlers } from "./server/chat-test-runtime.ts";
+import { createConnectedChatMailRoutes } from "./server/chat-connected-routes.ts";
 import { createVercelPaymentEmailScheduler } from "./server/booking-lifecycle.ts";
 // No need to define currentDirname or use import.meta.url as they are unused and cause a parse-time SyntaxError in bundled CommonJS on startup.
 
@@ -56,6 +58,9 @@ async function configureApplication() {
   app.use(compression());
   app.use(sameOriginCors);
   const booking = createBookingHandlers({schedulePaymentEmails:createVercelPaymentEmailScheduler(runningOnVercel)});
+  const chatTest = createConnectedChatTestHandlers({getBookingRuntime:booking.initialize});
+  const chatMail = createConnectedChatMailRoutes({chatTest});
+  chatMail.mountEarly(app);
   app.post('/api/booking/payrexx/webhook', express.raw({ type: 'application/json', limit: '32kb' }), booking.webhook);
   app.post('/api/booking/email/webhook', express.raw({ type: 'application/json', limit: '32kb' }), booking.emailWebhook);
   const contactIntake = createContactIntakeHandlers();
@@ -86,6 +91,7 @@ async function configureApplication() {
     res.status(error?.type === 'entity.too.large' ? 413 : 400).json({ error: { code: 'INVALID_BODY' } });
   }) as express.ErrorRequestHandler);
   app.use(express.json());
+  app.use(chatTest.middleware);
   app.use(booking.middleware);
 
   app.get("/api/health", (req, res) => {

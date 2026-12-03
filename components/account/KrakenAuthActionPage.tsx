@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from '../../i18n';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {currentChatCloudTestBrowserConfig} from '../../src/chat/test-config';
 import { publicHref, routeLanguage } from '../../src/routing/site-paths';
 import { cleanKrakenEmailActionUrl, completeKrakenEmailAction, emailActionErrorKey, inspectKrakenEmailAction, parseKrakenEmailAction, passwordActionError, type EmailActionError, type EmailActionMode } from '../../src/auth/email-action';
 import { emailActionText, type EmailActionCopyKey } from '../../src/auth/email-action-copy';
@@ -14,7 +15,7 @@ type Props = { onNavigate?(path: string): void };
 /** A public email action is independent of whichever account is signed in elsewhere. */
 export default function KrakenAuthActionPage(_props: Props) {
   const { language } = useTranslation();
-  const [action] = useState(() => typeof window === 'undefined' ? null : parseKrakenEmailAction(window.location.href, firebaseConfig.apiKey, language));
+  const [action] = useState(() => typeof window === 'undefined' ? null : parseKrakenEmailAction(window.location.href, currentChatCloudTestBrowserConfig()?.firebase.apiKey||firebaseConfig.apiKey, language));
   const [email, setEmail] = useState(''), [loading, setLoading] = useState(Boolean(action)), [ready, setReady] = useState(false), [busy, setBusy] = useState(false), [done, setDone] = useState(false);
   const [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState(''), [error, setError] = useState<EmailActionError | null>(action ? null : 'invalidLink');
   const [attempt, setAttempt] = useState(0), pending = useRef(false), alive = useRef(false);

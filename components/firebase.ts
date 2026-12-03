@@ -1,11 +1,10 @@
-import {app,auth} from '../src/auth/firebase-client';
+import {app,auth,activeFirebaseDatabaseId} from '../src/auth/firebase-client';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import firebaseConfig from '../firebase-applet-config.json';
 
 
 // Initialize Firestore with the provisioned database ID
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, activeFirebaseDatabaseId);
 export {auth};
 export const storage = getStorage(app);
 

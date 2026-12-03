@@ -15,6 +15,7 @@ import { customerText, customerServiceLabels, customerExtraLabel, customerError,
 import { myKrakenName } from '../../src/account/brand';
 import { clearRegistrationDraft, readRegistrationDraft } from '../../src/account/registration-draft';
 import {ChatEntry,ChatPreferences,useKrakenChat} from './chat/ChatProvider';
+import {chatLocale} from '../../src/chat/copy';
 import { onlineCheckoutOffered } from '../../src/config/payment-methods';
 const SERVICES: ServiceId[] = ['windows', 'regular', 'deep', 'moveout', 'construction', 'moving'];
 const LANGUAGES: Array<[
@@ -612,7 +613,7 @@ export function BookingDetail({ booking, messages, capabilities, gateway, keys, 
             const start=requestedDate(visibleDate,visibleTime);
             const text=t('Solicitud de nueva fecha: {date}. Kraken debe confirmar la disponibilidad; la fecha del encargo no se cambia automáticamente.',{date:dateLabel(start,language)});
             const payload={action:'requestNewDate',id:booking.id,text};
-            await gateway.sendMessage(booking.id,text,actionKey(keys,payload));keys.delete(JSON.stringify(payload));
+            if(chat)await chat.client.send({conversationId:booking.customerId,bookingId:booking.id,text,locale:chatLocale(language)},actionKey(keys,payload));else await gateway.sendMessage(booking.id,text,actionKey(keys,payload));keys.delete(JSON.stringify(payload));
             setNewDateVisible(false);setFeedback(t('La petición de fecha se ha enviado a Kraken. La cita actual sigue pendiente de su confirmación.'));await onRefresh();
         }catch(issue){setError(errorMessage(issue,t));}finally{setBusy(null);}
     }
@@ -667,7 +668,7 @@ export function BookingDetail({ booking, messages, capabilities, gateway, keys, 
         setFeedback('');
         try {
             const payload = { action: 'sendMessage', id: booking.id, text };
-            await gateway.sendMessage(booking.id, text, actionKey(keys, payload));
+            if(chat)await chat.client.send({conversationId:booking.customerId,bookingId:booking.id,text,locale:chatLocale(language)},actionKey(keys,payload));else await gateway.sendMessage(booking.id, text, actionKey(keys, payload));
             keys.delete(JSON.stringify(payload));
             setMessage('');
             setFeedback(t("Mensaje registrado. Su estado de entrega aparece en la conversaci\u00F3n."));

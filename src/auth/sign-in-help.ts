@@ -4,6 +4,7 @@ const languages = ['de', 'en', 'es', 'pt', 'it', 'fr'] as const;
 type SignInLanguage = typeof languages[number];
 import {accountLocaleRows,getAccountCatalog} from '../../components/account/account-locale';
 import {signInHelpKeys} from '../../components/account/account-locale-keys';
+import {currentChatCloudTestBrowserConfig} from '../chat/test-config';
 export const SIGN_IN_HELP_COPY=accountLocaleRows('signInHelp',signInHelpKeys);
 export type SignInHelpKey=typeof signInHelpKeys[number];
 export type SignInErrorKey='invalidCredentials'|'emailInUse'|'unavailable'|'network'|'tooMany'|'weakPassword';
@@ -91,7 +92,8 @@ function accountContinueUrl(value: string, language: SignInLanguage, route: 'log
   try { url = new URL(value); } catch { throw resetError('auth/invalid-continue-uri'); }
   const production = ['krakenpfm.ch', 'www.krakenpfm.ch'].includes(url.hostname) && url.protocol === 'https:' && !url.port;
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && ['http:', 'https:'].includes(url.protocol);
-  if ((!production && !loopback) || url.username || url.password || url.hash || !new RegExp('^/(?:(?:de|en|es|pt|it|fr)/)?' + route + '/?$').test(url.pathname)
+  const test=currentChatCloudTestBrowserConfig(),allowed=test?url.origin===test.origin:production||loopback;
+  if (!allowed || url.username || url.password || url.hash || !new RegExp('^/(?:(?:de|en|es|pt|it|fr)/)?' + route + '/?$').test(url.pathname)
     || [...url.searchParams.keys()].some(key => key !== 'lang') || url.searchParams.getAll('lang').length > 1) throw resetError('auth/invalid-continue-uri');
   url.searchParams.set('lang', language);
   return url.href;

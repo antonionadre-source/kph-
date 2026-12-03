@@ -1,0 +1,12 @@
+{
+  "firestore": {
+    "database": "(default)",
+    "rules": "firestore.chat-connected-test.rules",
+    "indexes": "docs/chat-firestore-indexes.json"
+  },
+  "emulators": {
+    "firestore": {"host": "127.0.0.1", "port": 8197},
+    "ui": {"enabled": false},
+    "singleProjectMode": true
+  }
+}

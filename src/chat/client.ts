@@ -1,6 +1,7 @@
 import type {ChatClient,ChatIdentity,ChatState,ChatMessage,ChatConversation,ChatSettings} from './types';
 import type {FirebaseApp} from 'firebase/app';
 import type {EmulatorMockTokenOptions} from 'firebase/firestore';
+import {chatCloudTestOrigin,isChatCloudTestProjectId,type ChatCloudTestBrowserConfig} from './test-config';
 
 export class ChatClientError extends Error {constructor(public code:string,public status=503){super(code);}}
 export function chatTestEnabled(){return (import.meta as any).env?.VITE_KRAKEN_CHAT_ENABLED==='true'&&typeof window!=='undefined'&&['localhost','127.0.0.1','[::1]'].includes(window.location.hostname);}
@@ -11,9 +12,12 @@ export function validChatConversation(value:any):value is ChatConversation{retur
 export function validChatMessage(value:any):value is ChatMessage{return Boolean(value&&isId(value.id)&&isId(value.conversationId)&&value.ownerUid===value.conversationId&&value.isTest===true&&['admin','customer','system'].includes(value.author)&&typeof value.text==='string'&&value.text.length<=100000&&(value.bookingId===null||isId(value.bookingId))&&date(value.createdAt)&&count(value.sequence)&&value.sequence>0&&['Web','E-Mail'].includes(value.channel)&&['de','en','es','pt','it','fr'].includes(value.locale));}
 
 /** Session-bound, same-origin writes. No credentials, token or message content is persisted. */
-export function createChatClient({uid,identity,origin,app,databaseId='(default)',emulatorHost='127.0.0.1:8189',mockUserToken,fetcher=fetch}:{uid:string;identity:()=>ChatIdentity|null;origin:string;app:FirebaseApp;databaseId?:string;emulatorHost?:string;mockUserToken?:EmulatorMockTokenOptions;fetcher?:typeof fetch}):ChatClient {
+export function createChatClient({uid,identity,origin,app,databaseId='(default)',emulatorHost,mockUserToken,fetcher=fetch,connectedTest}:{uid:string;identity:()=>ChatIdentity|null;origin:string;app:FirebaseApp;databaseId?:string;emulatorHost?:string;mockUserToken?:EmulatorMockTokenOptions;fetcher?:typeof fetch;connectedTest?:ChatCloudTestBrowserConfig}):ChatClient {
   const url=new URL(origin),project=String(app.options.projectId||'');
-  if(url.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!/^demo-kraken-chat[-\w]*$/.test(project)||!/^127\.0\.0\.1:\d{2,5}$/.test(emulatorHost)||Number(emulatorHost.split(':')[1])>65535)throw new ChatClientError('CHAT_TEST_ENVIRONMENT_REQUIRED');
+  const localHost=emulatorHost||'127.0.0.1:8189';
+  if(connectedTest){
+    try{if(connectedTest.enabled!==true||connectedTest.environment!=='connected-test'||!isChatCloudTestProjectId(project)||project!==connectedTest.projectId||databaseId!==connectedTest.databaseId||chatCloudTestOrigin(origin)!==connectedTest.origin||connectedTest.firebase.projectId!==project||app.options.apiKey!==connectedTest.firebase.apiKey||app.options.authDomain!==connectedTest.firebase.authDomain||emulatorHost!==undefined||mockUserToken!==undefined)throw new Error();}catch{throw new ChatClientError('CHAT_TEST_ENVIRONMENT_REQUIRED');}
+  }else if(url.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!/^demo-kraken-chat[-\w]*$/.test(project)||!/^127\.0\.0\.1:\d{2,5}$/.test(localHost)||Number(localHost.split(':')[1])>65535)throw new ChatClientError('CHAT_TEST_ENVIRONMENT_REQUIRED');
   const current=()=>{const person=identity();if(!person||person.uid!==uid)throw new ChatClientError('SESSION_CHANGED',401);return person;};
   async function request<T>(path:string,method='GET',body?:unknown,key?:string):Promise<T>{
     const person=current(),token=await person.getIdToken();current();
@@ -37,7 +41,9 @@ export function createChatClient({uid,identity,origin,app,databaseId='(default)'
     const sdk=await import('firebase/firestore');current();
     const db=sdk.getFirestore(app,databaseId);
     // Firebase rejects duplicate connections; this marker is scoped to the app/database instance.
-    const connected=connectedDatabases.has(db);if(!connected){const [host,port]=emulatorHost.split(':');sdk.connectFirestoreEmulator(db,host,Number(port),mockUserToken?{mockUserToken}:undefined);connectedDatabases.add(db);}
+    const connected=connectedDatabases.has(db);
+    if(connectedTest&&connected)throw new ChatClientError('CHAT_TEST_ENVIRONMENT_REQUIRED');
+    if(!connectedTest&&!connected){const [host,port]=localHost.split(':');sdk.connectFirestoreEmulator(db,host,Number(port),mockUserToken?{mockUserToken}:undefined);connectedDatabases.add(db);}
     return{sdk,db};
   })();
   return{

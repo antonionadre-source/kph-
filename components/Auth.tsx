@@ -11,6 +11,7 @@ import {clearDashboardPreview} from '../src/dashboard/preview-cache';
 import {clearInvoiceCache} from '../src/invoicing/session-cache';
 import { configureAccountPersistence } from '../src/auth/account-persistence';
 import { dedicatedGoogleSignInConfigured, prepareGoogleSignIn, requestGoogleAccessToken } from '../src/auth/google-sign-in';
+import {currentChatCloudTestBrowserConfig} from '../src/chat/test-config';
 
 interface User { name: string; email: string; uid?: string; emailVerified: boolean; staff: boolean }
 interface AuthContextType {
@@ -116,7 +117,7 @@ export const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
     let verificationEmail: VerificationEmailStatus = 'pending';
     const user = await controller.authenticate(async sdk => {
       const result = await registerAccountWithVerification({ auth: sdk.auth, sdk, name, email, password: pass, language: selectedLanguage,
-        continueUrl: new URL(publicHref('/dashboard', selectedLanguage), 'https://krakenpfm.ch').href });
+        continueUrl: new URL(publicHref('/dashboard', selectedLanguage), currentChatCloudTestBrowserConfig()?.origin||'https://krakenpfm.ch').href });
       verificationEmail = result.verificationEmail;
       return result.person;
     });

@@ -148,7 +148,7 @@ test('all six email languages use shared hours, safe markup and locale-preservin
   for (const locale of ['de', 'en', 'es', 'pt', 'it', 'fr']) {
     const mail = renderChatEmail({ audience: 'customer', locale, origin: 'http://127.0.0.1:3000', messages: [{ text: '<img src=x onerror=bad>' }] });
     assert.match(mail.html, /09:00–19:00/); assert.doesNotMatch(mail.html, /<img src=x/); assert.match(mail.html, /&lt;img/);
-    assert.match(mail.url, new RegExp(locale === 'de' ? '/account\\?tab=messages$' : `/${locale}/account\\?tab=messages$`));
+    assert.match(mail.url, new RegExp(locale === 'de' ? '/dashboard\\?tab=bookings&chat=1$' : `/${locale}/dashboard\\?tab=bookings&chat=1$`));
   }
 });
 test('reply addresses respect RFC localpart length and unconfigured receiver is fail closed', async () => {

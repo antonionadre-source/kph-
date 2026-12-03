@@ -1,5 +1,10 @@
 import type {Locale} from '../dashboard/types';
 const languages:Locale[]=['de','en','es','pt','it','fr'];
+/** Chat payloads use the six server locales, including Swiss German visitors. */
+export function chatLocale(language:unknown):Locale{
+  const code=typeof language==='string'?language.trim().toLowerCase().split('-')[0]:'';
+  return languages.includes(code as Locale)?code as Locale:'de';
+}
 const copy={
  title:['Chat mit Kraken','Chat with Kraken','Chat con Kraken','Chat com a Kraken','Chat con Kraken','Chat avec Kraken'],
  messages:['Nachrichten','Messages','Mensajes','Mensagens','Messaggi','Messages'],
@@ -54,7 +59,7 @@ const copy={
 } satisfies Record<string,readonly string[]>;
 export type ChatCopyKey=keyof typeof copy;
 export function chatText(language:string,key:ChatCopyKey,params:Record<string,string|number>={}){
-  const index=languages.indexOf(language.split('-')[0] as Locale);let value:string=copy[key][index<0?0:index]||copy[key][0];
+  const index=languages.indexOf(chatLocale(language));let value:string=copy[key][index]||copy[key][0];
   for(const [name,replacement] of Object.entries(params))value=value.replaceAll('{'+name+'}',String(replacement));return value;
 }
 export const chatCopyLanguages=languages;

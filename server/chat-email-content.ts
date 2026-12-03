@@ -16,7 +16,7 @@ export const chatEmailLocale = (value: unknown): keyof typeof copy => typeof val
 export function renderChatEmail(input: { audience: 'customer' | 'owner'; locale: string; origin: string; messages: Array<{ text: string; name?: string; bookingId?: string | null }> }) {
   const locale = chatEmailLocale(input.locale), t = copy[locale], owner = input.audience === 'owner';
   const subject = owner ? t.owner : t.subject, intro = owner ? t.ownerIntro : t.intro;
-  const url = new URL(publicHref(owner ? '/admin?tab=messages' : '/account?tab=messages', locale), input.origin).href;
+  const url = new URL(publicHref(owner ? '/admin?tab=messages' : '/dashboard?tab=bookings&chat=1', locale), input.origin).href;
   const cta = owner ? t.ownerCta : t.cta;
   const hours = `${businessHoursLabel(locale)} · ${businessHoursTimeZoneLabel(locale)}`;
   const blocks = input.messages.map(message => [owner && message.name ? message.name : '', message.bookingId ? `#${message.bookingId}` : '', message.text].filter(Boolean).join('\n'));

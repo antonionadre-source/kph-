@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type {Firestore} from 'firebase-admin/firestore';
 import {DashboardError,canonicalHash} from './dashboard-domain.ts';
+import {assertChatCloudTestDatabase,type ChatCloudTestServerConfig} from './chat-test-config.ts';
 
 export const CHAT_COLLECTIONS = {
   conversations:'kraken_chat_conversations', private:'kraken_chat_private',
@@ -22,8 +23,9 @@ export interface ChatStore {
 }
 const clean=(value:any)=>JSON.parse(JSON.stringify(value));
 /** New chat data lives only in the isolated TEST database supplied by the runtime. */
-export function createChatStore(db:Firestore):ChatStore {
-  if(!/^demo-kraken-chat[-\w]*$/.test((db as any).projectId||'')||!/^(?:127\.0\.0\.1|localhost):\d{2,5}$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw new DashboardError('CHAT_TEST_ONLY',503);
+export function createChatStore(db:Firestore,connectedTest?:ChatCloudTestServerConfig):ChatStore {
+  if(connectedTest)assertChatCloudTestDatabase(connectedTest,db as any);
+  else if(!/^demo-kraken-chat[-\w]*$/.test((db as any).projectId||'')||!/^(?:127\.0\.0\.1|localhost):\d{2,5}$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw new DashboardError('CHAT_TEST_ONLY',503);
   const col=(name:string)=>db.collection(name);
   async function all(query:any){
     const result:any[]=[];let cursor:any;

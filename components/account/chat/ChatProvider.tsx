@@ -4,7 +4,7 @@ import type {ChatClient,ChatConversation,ChatMessage,ChatSettings,ChatState} fro
 import {ChatClientError} from '../../../src/chat/client';
 import {mergeChatConversations as mergeConversations,mergeChatMessages as mergeMessages} from '../../../src/chat/state';
 import {CHAT_CACHE_PREFIX as cachePrefix,parseChatCache} from '../../../src/chat/cache';
-import {chatText} from '../../../src/chat/copy';
+import {chatText,chatLocale} from '../../../src/chat/copy';
 import {useTranslation} from '../../../i18n';
 import {businessHoursLabel,BUSINESS_HOURS,isBusinessOpen} from '../../../src/config/business-hours.mjs';
 import {MessageCircle,Send,X,Check,CheckCheck,ChevronLeft,LoaderCircle,WifiOff,RefreshCw,Trash2,Home,Mail} from 'lucide-react';
@@ -63,14 +63,14 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
     setPending(previous=>previous.map(row=>row.id===item.id?{...row,status:'sending'}:row));
     try{
       if(!navigator.onLine)throw new ChatClientError('NETWORK_ERROR');
-      const result=await client.send({conversationId:item.conversationId,text:item.text,...(item.bookingId?{bookingId:item.bookingId}:{}),locale:item.locale},item.id);
+      const result=await client.send({conversationId:item.conversationId,text:item.text,...(item.bookingId?{bookingId:item.bookingId}:{}),locale:chatLocale(item.locale)},item.id);
       if(mounted.current){setPending(previous=>previous.filter(row=>row.id!==item.id));if(selection.current===item.conversationId){setMessages(previous=>{const same=messagesConversation.current===item.conversationId;messagesConversation.current=item.conversationId;return mergeMessages(same?previous:[],[result]);});setMessagesFor(item.conversationId);}setError('');}
       return true;
     }catch(cause){if(mounted.current){setPending(previous=>previous.map(row=>row.id===item.id?{...row,status:'failed'}:row));setError(cause instanceof ChatClientError?cause.code:'CHAT_UNAVAILABLE');}return false;}finally{sending.current.delete(item.id);}
   };
   const send=async(text:string,booking?:string)=>{
     const value=text.trim();if(!selected||!value||value.length>2000)return false;
-    const item:Pending={id:crypto.randomUUID(),conversationId:selected,text:value,...(booking?{bookingId:booking}:{}),locale:language as Locale,status:'sending',createdAt:new Date().toISOString()};setPending(previous=>[...previous,item]);
+    const item:Pending={id:crypto.randomUUID(),conversationId:selected,text:value,...(booking?{bookingId:booking}:{}),locale:chatLocale(language),status:'sending',createdAt:new Date().toISOString()};setPending(previous=>[...previous,item]);
     await dispatch(item);return true;
   };
   const read=(sequence:number)=>{
@@ -102,7 +102,7 @@ function ChatDialog({id,onClose,restoreFocus,children}:{id:string;onClose:()=>vo
 }
 
 export function ChatThread({onClose,embedded=false}:{onClose?:()=>void;embedded?:boolean}){
-  const chat=useKrakenChat()!,{language:activeLanguage}=useTranslation(),language=chat.admin?(activeLanguage==='de'?'de':'es'):activeLanguage,t=(key:Parameters<typeof chatText>[1],values?:Record<string,string|number>)=>chatText(language,key,values);
+  const chat=useKrakenChat()!,{language:activeLanguage}=useTranslation(),language=chat.admin?(chatLocale(activeLanguage)==='de'?'de':'es'):chatLocale(activeLanguage),t=(key:Parameters<typeof chatText>[1],values?:Record<string,string|number>)=>chatText(language,key,values);
   const [text,setText]=useState(''),[loadingEarlier,setLoadingEarlier]=useState(false),[clock,setClock]=useState(()=>new Date());
   const list=useRef<HTMLDivElement>(null),end=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),previousConversation=useRef(chat.selected),lastCount=useRef(0),nearBottom=useRef(true);
   const conversation=chat.conversations.find(row=>row.id===chat.selected),cursor=chat.admin?conversation?.customerReadSequence:conversation?.adminReadSequence;
@@ -151,13 +151,13 @@ export function ChatPreferences(){
 }
 
 export function ChatSettings(){
-  const chat=useKrakenChat(),{language}=useTranslation(),locale=language==='de'?'de':'es',[response,setResponse]=useState(''),[quick,setQuick]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
+  const chat=useKrakenChat(),{language}=useTranslation(),locale=chatLocale(language)==='de'?'de':'es',[response,setResponse]=useState(''),[quick,setQuick]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
   useEffect(()=>{if(chat){setResponse(chat.settings.responseTime);setQuick(chat.settings.quickReplies.join('\n'));}},[chat?.settings]);if(!chat||!chat.admin)return null;
   return <form className="card kr-chat-settings" onSubmit={event=>{event.preventDefault();if(busy)return;setBusy(true);setStatus('');void chat.saveSettings({responseTime:response.trim(),quickReplies:quick.split('\n').map(row=>row.trim()).filter(Boolean)}).then(()=>setStatus(chatText(locale,'saved'))).catch(()=>setStatus(chatText(locale,'unavailable'))).finally(()=>setBusy(false));}}><h2><MessageCircle/>{chatText(locale,'settings')}</h2><label>{chatText(locale,'responseLabel')}<input maxLength={80} value={response} onChange={event=>setResponse(event.target.value)}/></label><p>{chatText(locale,'responseHelp')}</p><label>{chatText(locale,'quick')}<textarea rows={5} maxLength={4000} value={quick} onChange={event=>setQuick(event.target.value)}/></label><p>{chatText(locale,'quickHelp')}</p><button className="button" disabled={busy||!chat.ready}>{busy?<LoaderCircle className="kr-chat-spin" size={18}/>:null}{chatText(locale,'save')}</button>{status&&<p role="status">{status}</p>}</form>;
 }
 
 export function AdminChatInbox(){
-  const chat=useKrakenChat(),{language}=useTranslation(),locale=language==='de'?'de':'es',t=(key:Parameters<typeof chatText>[1])=>chatText(locale,key),[filter,setFilter]=useState<'all'|'unanswered'>('all'),[mobile,setMobile]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width:760px)').matches);
+  const chat=useKrakenChat(),{language}=useTranslation(),locale=chatLocale(language)==='de'?'de':'es',t=(key:Parameters<typeof chatText>[1])=>chatText(locale,key),[filter,setFilter]=useState<'all'|'unanswered'>('all'),[mobile,setMobile]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width:760px)').matches);
   useEffect(()=>{const media=window.matchMedia('(max-width:760px)'),change=()=>setMobile(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);if(!chat||!chat.admin)return null;
   const rows=[...chat.conversations].filter(row=>filter==='all'||row.needsReply).sort((a,b)=>Number(b.unreadAdmin>0)-Number(a.unreadAdmin>0)||b.updatedAt.localeCompare(a.updatedAt));
   const customer=chat.data.customers.find(row=>row.id===chat.selected),homes=chat.data.properties.filter(row=>row.ownerId===chat.selected),bookings=chat.data.bookings.filter(row=>row.customerId===chat.selected);

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { verifyResendWebhook } from './booking-webhooks.ts';
 import { senderMailbox } from './booking-email-suppression.ts';
 import { chatEmailLocale, renderChatEmail } from './chat-email-content.ts';
+import {isConnectedChatEmailPolicy,isConnectedChatTransport,connectedChatRecipientAllowed,connectedChatSenderMatches,type ConnectedChatEmailPolicy} from './chat-email-connected-policy.ts';
 
 export const CHAT_MAIL_JOBS = 'kraken_chat_email_jobs';
 const CONVERSATIONS = 'kraken_chat_conversations', PRIVATE = 'kraken_chat_private', ROUTES = 'kraken_chat_reply_routes', CONTROL = 'kraken_chat_email_control';
@@ -66,9 +67,10 @@ export function createChatTestEmailSink(recipients: string[]) {
   sinks.add(sink); return sink;
 }
 export type ChatTestEmailSink = ReturnType<typeof createChatTestEmailSink>;
+export interface ChatEmailTransport {send(message:Omit<ChatTestMail,'id'>):Promise<{id:string}>}
 
-export function createChatReplyAddress(input: { conversationId: string; domain: string; secret: string; now: number }) {
-  if (!validId(input.conversationId) || !/^[a-z0-9.-]+\.test$/.test(input.domain) || input.secret.length < 32 || !Number.isSafeInteger(input.now)) throw new ChatEmailError('CHAT_REPLY_CONFIG_REQUIRED', 503);
+export function createChatReplyAddress(input: { conversationId: string; domain: string; secret: string; now: number }, connectedPolicy?:ConnectedChatEmailPolicy) {
+  if (!validId(input.conversationId) || !(/^[a-z0-9.-]+\.test$/.test(input.domain)||isConnectedChatEmailPolicy(connectedPolicy)&&connectedPolicy.replyDomain===input.domain) || input.secret.length < 32 || !Number.isSafeInteger(input.now)) throw new ChatEmailError('CHAT_REPLY_CONFIG_REQUIRED', 503);
   const routeId = digest(`chat-reply:${input.conversationId}`).slice(0, 24), expiresAt = input.now + TOKEN_LIFETIME_MS;
   const value = `${routeId}-${expiresAt.toString(36)}`, signature = crypto.createHmac('sha256', input.secret).update(value).digest('hex').slice(0, 28);
   const local = `r-${value}-${signature}`;
@@ -102,7 +104,7 @@ export function chatEmailPlainText(email: ReceivedChatEmail): string {
 }
 
 export function createChatEmailService(options: {
-  store: ChatEmailStore; sink: ChatTestEmailSink; ownerEmail: string; ownerLocale?: 'es' | 'de'; origin: string;
+  store: ChatEmailStore; sink: ChatEmailTransport; connectedPolicy?:ConnectedChatEmailPolicy; ownerEmail: string; ownerLocale?: 'es' | 'de'; origin: string;
   replyDomain: string; replySecret: string; webhookSecret?: string; clock?: () => number;
   fetchReceived?: (id: string) => Promise<ReceivedChatEmail>;
   verifyInboundSender?: (email: ReceivedChatEmail) => Promise<boolean>;
@@ -111,8 +113,13 @@ export function createChatEmailService(options: {
 }) {
   const { store, sink } = options, clock = options.clock || Date.now;
   const origin = new URL(options.origin);
-  if (!sinks.has(sink) || !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || !/^https?:$/.test(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || !senderMailbox(options.ownerEmail)?.endsWith('.test')) throw new ChatEmailError('CHAT_MAIL_TEST_CONFIGURATION_REQUIRED', 503);
-  createChatReplyAddress({ conversationId: 'configuration-probe', domain: options.replyDomain, secret: options.replySecret, now: clock() });
+  const connected=isConnectedChatEmailPolicy(options.connectedPolicy)?options.connectedPolicy:null;
+  if(connected){
+    if(!isConnectedChatTransport(connected,sink)||origin.origin!==connected.origin||options.ownerEmail!==connected.ownerEmail||options.replyDomain!==connected.replyDomain)throw new ChatEmailError('CHAT_MAIL_TEST_CONFIGURATION_REQUIRED',503);
+  }else if (!sinks.has(sink) || options.connectedPolicy || !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || !/^https?:$/.test(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || !senderMailbox(options.ownerEmail)?.endsWith('.test')) throw new ChatEmailError('CHAT_MAIL_TEST_CONFIGURATION_REQUIRED', 503);
+  const allowed=(email:unknown)=>connected?connectedChatRecipientAllowed(connected,email):Boolean(senderMailbox(email)?.endsWith('.test'));
+  const senderMatches=(expected:unknown,sender:unknown)=>connected?connectedChatSenderMatches(connected,expected,sender):senderMailbox(expected)===sender;
+  createChatReplyAddress({ conversationId: 'configuration-probe', domain: options.replyDomain, secret: options.replySecret, now: clock() },connected||undefined);
 
   async function claim(jobs: ChatEmailJob[], audience: 'customer' | 'owner') {
     return store.transact(async tx => {
@@ -130,7 +137,7 @@ export function createChatEmailService(options: {
         if (!valid || Number(readSequence) >= job.sequence || audience === 'customer' && conversation.emailNotifications === false) {
           changes.push({ id: job.id, value: { ...job, status: 'cancelled', finishedAt: now, reason: !valid ? 'invalid_test_scope' : Number(readSequence) >= job.sequence ? 'already_read' : 'notifications_disabled' } }); continue;
         }
-        if (typeof message.text !== 'string' || message.text.length > 2_000 || !senderMailbox(contact.email)?.endsWith('.test')) {
+        if (typeof message.text !== 'string' || message.text.length > 2_000 || !allowed(contact.email)) {
           changes.push({ id: job.id, value: { ...job, status: 'cancelled', finishedAt: now, reason: 'invalid_test_recipient' } }); continue;
         }
         selected.push({ job, message, contact });
@@ -140,7 +147,7 @@ export function createChatEmailService(options: {
       if (!selected.length) return null;
       for (const row of selected) tx.set(CHAT_MAIL_JOBS, row.job.id, { ...row.job, status: 'processing', claimId, claimedAt: now, attempt: (row.job.attempt || 0) + 1 });
       if (audience === 'owner') tx.set(CONTROL, 'owner', { lastAttemptAt: now, claimId, isTest: true });
-      const first = selected[0], reply = audience === 'customer' ? createChatReplyAddress({ conversationId: first.job.conversationId, domain: options.replyDomain, secret: options.replySecret, now }) : null;
+      const first = selected[0], reply = audience === 'customer' ? createChatReplyAddress({ conversationId: first.job.conversationId, domain: options.replyDomain, secret: options.replySecret, now },connected||undefined) : null;
       if (reply) tx.set(ROUTES, reply.routeId, { ownerUid: first.job.conversationId, isTest: true, expiresAt: reply.expiresAt });
       return { selected, claimId, reply, now };
     });
@@ -155,8 +162,8 @@ export function createChatEmailService(options: {
       const result = await sink.send({ ...content, to: audience === 'owner' ? options.ownerEmail : first.contact.email, ...(reply ? { replyTo: reply.address } : {}), idempotencyKey: `chat-test:${claimId}`, createdAt: now, headers: { 'Auto-Submitted': 'auto-generated', 'X-Kraken-Chat-Notification': '1' } });
       providerId = result.id;
     } catch (error: any) {
-      status = error?.definitelyNotSent === true ? selected.every(row => (row.job.attempt || 0) < 2) ? 'queued' : 'failed' : 'unknown';
-      reason = status === 'unknown' ? 'outcome_unknown_do_not_resend' : status === 'queued' ? 'definitely_not_sent_retry' : 'retry_limit';
+      status = error?.permanent === true ? 'cancelled' : error?.definitelyNotSent === true ? selected.every(row => (row.job.attempt || 0) < 2) ? 'queued' : 'failed' : 'unknown';
+      reason = status === 'cancelled' ? 'permanent_test_recipient_or_provider_rejection' : status === 'unknown' ? 'outcome_unknown_do_not_resend' : status === 'queued' ? 'definitely_not_sent_retry' : 'retry_limit';
     }
     await store.transact(async tx => {
       const current = await Promise.all(selected.map(row => tx.get(CHAT_MAIL_JOBS, row.job.id)));
@@ -170,14 +177,14 @@ export function createChatEmailService(options: {
   }
 
   return {
-    mode: 'isolated-test-sink' as const,
+    mode: connected?'connected-test-resend' as const:'isolated-test-sink' as const,
     async runDue(limit = 50) {
       const due = await store.due(clock(), Math.max(1, Math.min(100, Math.floor(limit)))), result = { sent: 0, unknown: 0 };
       const customers = new Map<string, ChatEmailJob[]>();
       for (const job of due) if (job.audience === 'customer') customers.set(job.conversationId, [...(customers.get(job.conversationId) || []), job]);
       for (const jobs of customers.values()) { const done = await dispatch(jobs, 'customer'); result.sent += done.sent; result.unknown += done.unknown; }
       if (due.some(job => job.audience === 'owner')) { const done = await dispatch(await store.pendingOwner(100), 'owner'); result.sent += done.sent; result.unknown += done.unknown; }
-      return { ...result, mode: 'isolated-test-sink' as const };
+      return { ...result, mode: connected?'connected-test-resend' as const:'isolated-test-sink' as const };
     },
     async receive(raw: Buffer, headers: Record<string, string>) {
       if (!options.webhookSecret || !options.fetchReceived || !options.identity || !options.appendInbound || !options.verifyInboundSender) throw new ChatEmailError('CHAT_RECEIVING_NOT_CONFIGURED', 503);
@@ -186,12 +193,12 @@ export function createChatEmailService(options: {
       const data = event.data;
       if (!data || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.email_id) || !Array.isArray(data.to) || data.to.length !== 1) throw new ChatEmailError('CHAT_EMAIL_INVALID_EVENT');
       const sender = senderMailbox(data.from), recipient = senderMailbox(data.to[0]);
-      if (!sender?.endsWith('.test') || !recipient) throw new ChatEmailError('CHAT_REPLY_NOT_AUTHORIZED', 403);
+      if (!(connected?connectedChatSenderMatches(connected,options.ownerEmail,sender):sender?.endsWith('.test')) || !recipient) throw new ChatEmailError('CHAT_REPLY_NOT_AUTHORIZED', 403);
       const route = verifyReplyAddress(recipient, options.replyDomain, options.replySecret, clock());
       const mapping = await store.get(ROUTES, route.routeId);
       if (!mapping || mapping.isTest !== true || !validId(mapping.ownerUid)) throw new ChatEmailError('CHAT_REPLY_NOT_AUTHORIZED', 403);
       const contact = await store.get(PRIVATE, mapping.ownerUid), conversation = await store.get(CONVERSATIONS, mapping.ownerUid), identity = await options.identity(mapping.ownerUid);
-      if (!contact || contact.isTest !== true || conversation?.isTest !== true || contact.ownerUid !== mapping.ownerUid || senderMailbox(contact.email) !== sender || identity.uid !== mapping.ownerUid || identity.disabled || identity.emailVerified !== true || senderMailbox(identity.email) !== sender) throw new ChatEmailError('CHAT_REPLY_NOT_AUTHORIZED', 403);
+      if (!contact || contact.isTest !== true || conversation?.isTest !== true || contact.ownerUid !== mapping.ownerUid || !senderMatches(contact.email,sender) || identity.uid !== mapping.ownerUid || identity.disabled || identity.emailVerified !== true || !senderMatches(identity.email,sender)) throw new ChatEmailError('CHAT_REPLY_NOT_AUTHORIZED', 403);
       const email = await options.fetchReceived(data.email_id);
       if (email.id !== data.email_id || senderMailbox(email.from) !== sender || !Array.isArray(email.to) || email.to.length !== 1 || senderMailbox(email.to[0]) !== recipient || !await options.verifyInboundSender(email)) throw new ChatEmailError('CHAT_REPLY_NOT_AUTHORIZED', 403);
       if (email.text !== undefined && email.text !== null && typeof email.text !== 'string' || email.html !== undefined && email.html !== null && typeof email.html !== 'string' || email.headers && (typeof email.headers !== 'object' || Array.isArray(email.headers) || Object.entries(email.headers).some(([key, value]) => key.length > 200 || typeof value !== 'string' || value.length > 16_384))) throw new ChatEmailError('CHAT_EMAIL_INVALID_EVENT');
@@ -199,7 +206,7 @@ export function createChatEmailService(options: {
       if (mailHeaders['auto-submitted'] && mailHeaders['auto-submitted'].toLowerCase() !== 'no' || /^(?:bulk|list|junk)$/i.test(mailHeaders.precedence || '') || mailHeaders['x-kraken-chat-notification']) return { received: true, ignored: true };
       const text = chatEmailPlainText(email), key = `email_${digest(data.email_id)}`;
       const locale = chatEmailLocale(conversation.locale);
-      const result = await options.appendInbound({ uid: identity.uid, email: sender, name: identity.name || contact.name || sender.split('@')[0], verified: true, admin: false, locale }, key, { conversationId: mapping.ownerUid, text, locale }, { channel: 'E-Mail' });
+      const result = await options.appendInbound({ uid: identity.uid, email: connected?senderMailbox(identity.email)!:sender, name: identity.name || contact.name || sender.split('@')[0], verified: true, admin: false, locale }, key, { conversationId: mapping.ownerUid, text, locale }, { channel: 'E-Mail' });
       return { received: true, messageId: result?.id || result?.data?.id || null };
     },
   };
