@@ -181,6 +181,12 @@ test('main navigation is responsive, localized and keyboard operable without pro
     const motion=await browser.evaluate(`(()=>{const s=getComputedStyle(document.getElementById('mobileNav'));return{animationName:s.animationName,animationDuration:s.animationDuration,transitionDuration:s.transitionDuration}})()`);
     assert.ok(motion.animationName==='none'||motion.animationDuration.split(',').every(value=>parseFloat(value)<=.001),'reduced motion removes panel movement');
     if(evidence)await writeFile(path.join(evidence,'header-reduced-motion.png'),await browser.screenshot());
+    await key('Escape','Escape',27);
+    await browser.evaluate(`document.documentElement.style.setProperty('--kraken-cookie-notice-height','86px')`);
+    await click('#menuToggle');
+    assert.ok(await browser.evaluate(`document.getElementById('mobileNav').getBoundingClientRect().bottom<=innerHeight-86-16`),'main menu reserves the real cookie notice height');
+    await browser.evaluate(`(()=>{const panel=document.getElementById('mobileNav');panel.scrollTop=panel.scrollHeight;const cta=panel.querySelector('.header-menu-quote'),r=cta.getBoundingClientRect(),launcher=document.createElement('button');launcher.id='fixture-kai';launcher.style.cssText='position:fixed;z-index:55;right:12px;top:'+r.top+'px;width:56px;height:56px';document.body.append(launcher)})()`);await frame();
+    assert.equal(await browser.evaluate(`(()=>{const cta=document.querySelector('.header-menu-quote'),r=cta.getBoundingClientRect();return cta.contains(document.elementFromPoint(r.right-12,r.top+24))})()`),true,'Kai cannot intercept the menu quote action');
     assert.deepEqual(await browser.evaluate('window.__headerRequests'),[],'fixture must not contact application services');
     assert.equal(rejectedHttpMutations,0);
     results.push({label:'interaction-landscape-reduced-motion',passed:true,landscape,motion});passed=true;

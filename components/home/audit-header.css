@@ -49,11 +49,12 @@
 }
 
 /* One shared navigation panel; it overlays the page without shifting content. */
+:root .kraken-home .site-header.kr-audit-header { z-index:60; }
 :root .kraken-home .site-header.kr-audit-header .desktop-nav a[aria-current="page"] { color:#063451; text-decoration:underline; text-decoration-color:#76dfb4; text-decoration-thickness:3px; text-underline-offset:8px; }
 :root .kraken-home .site-header.kr-audit-header .menu-toggle[aria-expanded="true"] { background:#e4f8ef; }
 :root .kraken-home .site-header.kr-audit-header .mobile-nav {
   inset-inline-start:auto; inset-inline-end:24px; top:calc(100% + 8px);
-  width:min(640px, calc(100% - 48px)); max-height:min(680px, calc(100dvh - var(--kr-header-block-size, 136px) - 24px));
+  width:min(640px, calc(100% - 48px)); max-height:min(680px, calc(100dvh - var(--kr-header-block-size, 136px) - var(--kraken-cookie-notice-height, 0px) - env(safe-area-inset-bottom, 0px) - 24px));
   padding:20px; overflow-y:auto; overscroll-behavior:contain;
   border:1px solid #d8e4ec; border-radius:20px; background:#fff; box-shadow:0 16px 40px #082e4924;
   color:#0a2e4b; isolation:isolate;
@@ -82,7 +83,7 @@
 :root .kraken-home .site-header.kr-audit-header .mobile-nav :is(a,button):focus-visible { outline:3px solid #147bad; outline-offset:2px; }
 @keyframes kr-header-menu-enter { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
 @media(max-width:760px), (max-height:500px) and (max-width:980px) {
-  :root .kraken-home .site-header.kr-audit-header .mobile-nav { inset-inline:12px; width:auto; padding:16px; max-height:calc(100dvh - var(--kr-header-block-size, 64px) - 24px); border-radius:16px; }
+  :root .kraken-home .site-header.kr-audit-header .mobile-nav { inset-inline:12px; width:auto; padding:16px; max-height:calc(100dvh - var(--kr-header-block-size, 64px) - var(--kraken-cookie-notice-height, 0px) - env(safe-area-inset-bottom, 0px) - 24px); border-radius:16px; }
   :root .kraken-home .site-header.kr-audit-header .header-primary-links { grid-template-columns:minmax(0, 1fr); }
 }
 @media(max-width:374px) {
