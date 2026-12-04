@@ -35,7 +35,7 @@ históricos. No se inicializan clientes arbitrarios de otras aplicaciones.
 
 ## Fotos
 
-Usar un proyecto Supabase de producción separado del piloto TEST, en Zúrich y
+Usar un proyecto Supabase de producción separado del piloto TEST, en Irlanda (Unión Europea, `eu-west-1`) y
 con plaza Free disponible. Bucket privado `kraken-chat-private-production`, solo
 JPEG, máximo 3,5 MiB, sin versionado ni políticas públicas. Configurar únicamente
 en servidor:

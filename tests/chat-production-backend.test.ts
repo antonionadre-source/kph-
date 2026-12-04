@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import {readChatProductionServerConfig,isChatProductionServerConfig,CHAT_PRODUCTION_PROJECT,CHAT_PRODUCTION_DATABASE,CHAT_PRODUCTION_ORIGIN} from '../server/chat-production-config.ts';
+import {readChatProductionServerConfig,isChatProductionServerConfig,CHAT_PRODUCTION_PROJECT,CHAT_PRODUCTION_DATABASE,CHAT_PRODUCTION_ORIGIN,CHAT_PRODUCTION_SUPABASE_URL} from '../server/chat-production-config.ts';
 import {createChatProductionAuth,createConnectedChatHandlers,createProductionChatCustomerResolver} from '../server/chat-production-runtime.ts';
 import {createChatService} from '../server/chat-service.ts';
 import {CHAT_COLLECTIONS as C,chatMessagesPath,type ChatStore,type ChatTransaction} from '../server/chat-store.ts';
@@ -60,9 +60,9 @@ test('live messages and alerts use live records and reject other clients, TEST b
  assert.equal((await f.service.load(owner)).conversations.some(row=>row.isTest),false);
 });
 test('production photos require a separate private project and reject TEST bucket, TEST project and copied config',async()=>{
- const c=config(),e={...env,KRAKEN_CHAT_MEDIA_ENABLED:'true',KRAKEN_CHAT_MEDIA_PROVIDER:'supabase',KRAKEN_CHAT_MEDIA_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',KRAKEN_CHAT_MEDIA_SUPABASE_SECRET:'sb_secret_'+'s'.repeat(32),KRAKEN_CHAT_MEDIA_SECRET:'p'.repeat(48),KRAKEN_CHAT_MEDIA_BUCKET:'kraken-chat-private-production'};
- const mediaConfig=readChatMediaConfig(e,c)!;assert.equal(mediaConfig.isTest,false);
- for(const patch of[{KRAKEN_CHAT_MEDIA_BUCKET:'kraken-chat-private-test'},{KRAKEN_CHAT_MEDIA_SUPABASE_URL:'https://utiwuwuprsrmaktciklx.supabase.co'}])assert.throws(()=>readChatMediaConfig({...e,...patch},c));
+ const c=config(),e={...env,KRAKEN_CHAT_MEDIA_ENABLED:'true',KRAKEN_CHAT_MEDIA_PROVIDER:'supabase',KRAKEN_CHAT_MEDIA_SUPABASE_URL:CHAT_PRODUCTION_SUPABASE_URL,KRAKEN_CHAT_MEDIA_SUPABASE_SECRET:'sb_secret_'+'s'.repeat(32),KRAKEN_CHAT_MEDIA_SECRET:'p'.repeat(48),KRAKEN_CHAT_MEDIA_BUCKET:'kraken-chat-private-production'};
+ const mediaConfig=readChatMediaConfig(e,c)!;assert.equal(mediaConfig.isTest,false);assert.equal(mediaConfig.supabaseUrl,'https://tuehmtwzwcgptcdhwfok.supabase.co');
+ for(const patch of[{KRAKEN_CHAT_MEDIA_BUCKET:'kraken-chat-private-test'},{KRAKEN_CHAT_MEDIA_SUPABASE_URL:'https://utiwuwuprsrmaktciklx.supabase.co'},{KRAKEN_CHAT_MEDIA_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co'}])assert.throws(()=>readChatMediaConfig({...e,...patch},c));
  assert.throws(()=>readChatMediaConfig(e,{...c}),{code:'CHAT_MEDIA_TEST_ONLY'});
  const f=fixture();await f.service.load(a);const media=createChatMediaService({store:f.store,storage:{}as any,config:mediaConfig});
  const reserved=await media.reserve(a,'reserve-prod-photo',{conversationId:a.uid,files:[{bytes:100,type:'image/jpeg'}]});assert.equal((await f.get('kraken_chat_media',reserved[0].id)).isTest,false);
@@ -113,7 +113,7 @@ test('owner digests never include a newer message before its own ten-minute dela
 });
 
 test('production storage requires production metadata and the exact Firebase project even inside its private bucket',async()=>{
- const c=config(),bucket='kraken-chat-private-production',media=readChatMediaConfig({...env,KRAKEN_CHAT_MEDIA_ENABLED:'true',KRAKEN_CHAT_MEDIA_PROVIDER:'supabase',KRAKEN_CHAT_MEDIA_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',KRAKEN_CHAT_MEDIA_SUPABASE_SECRET:'sb_secret_'+'s'.repeat(32),KRAKEN_CHAT_MEDIA_SECRET:'p'.repeat(48),KRAKEN_CHAT_MEDIA_BUCKET:bucket},c)!;
+ const c=config(),bucket='kraken-chat-private-production',media=readChatMediaConfig({...env,KRAKEN_CHAT_MEDIA_ENABLED:'true',KRAKEN_CHAT_MEDIA_PROVIDER:'supabase',KRAKEN_CHAT_MEDIA_SUPABASE_URL:CHAT_PRODUCTION_SUPABASE_URL,KRAKEN_CHAT_MEDIA_SUPABASE_SECRET:'sb_secret_'+'s'.repeat(32),KRAKEN_CHAT_MEDIA_SECRET:'p'.repeat(48),KRAKEN_CHAT_MEDIA_BUCKET:bucket},c)!;
  const path='chat/alice/'+'a'.repeat(32)+'/full.jpg',sha='b'.repeat(64),nonce='c'.repeat(64),revision=chatMediaObjectRevision(path,nonce,sha);
  let metadata:any={environment:'kraken-chat-production',project_id:CHAT_PRODUCTION_PROJECT,sha256:sha,nonce_hash:nonce,revision};
  const adapter=createChatSupabaseStorage(media,async(url:any)=>String(url).includes('/bucket/')?Response.json({id:bucket,public:false,file_size_limit:3670016,allowed_mime_types:['image/jpeg']}):Response.json({bucket_id:bucket,name:path,size:100,content_type:'image/jpeg',metadata}));

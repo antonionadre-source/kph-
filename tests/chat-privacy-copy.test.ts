@@ -24,3 +24,11 @@ test('unsupported languages use German while Spanish retains exact link and rete
   assert.match(spanish,/desde su última actualización/);
   assert.match(spanish,/no aparecen automáticamente en el chat/);
 });
+test('production photo-storage notice uses the selected Ireland EU region in every language',()=>{
+  const regions={de:'Irland (EU)',en:'Ireland (EU)',es:'Irlanda (UE)',pt:'Irlanda (UE)',it:'Irlanda (UE)',fr:'Irlande (UE)'};
+  for(const language of chatPrivacyLanguages){
+    const photos=chatPrivacyCopy(language).paragraphs[1];
+    assert.ok(photos.includes(regions[language]),language);
+    assert.doesNotMatch(photos,/Zürich|Zurich|Zúrich|Zurique|Zurigo/);
+  }
+});

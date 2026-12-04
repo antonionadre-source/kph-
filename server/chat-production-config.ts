@@ -5,6 +5,7 @@ import {KRAKEN_PRODUCTION_FIREBASE_PROJECT,KRAKEN_PRODUCTION_CHAT_DATABASE,KRAKE
 export const CHAT_PRODUCTION_PROJECT=KRAKEN_PRODUCTION_FIREBASE_PROJECT;
 export const CHAT_PRODUCTION_DATABASE=KRAKEN_PRODUCTION_CHAT_DATABASE;
 export const CHAT_PRODUCTION_ORIGIN=KRAKEN_PRODUCTION_CHAT_ORIGIN;
+export const CHAT_PRODUCTION_SUPABASE_URL='https://tuehmtwzwcgptcdhwfok.supabase.co';
 export interface ChatProductionServerConfig {readonly enabled:true;readonly environment:'production';readonly projectId:string;readonly databaseId:string;readonly origin:string}
 export type ChatServerConfig=ChatCloudTestServerConfig|ChatProductionServerConfig;
 const configs=new WeakSet<object>();

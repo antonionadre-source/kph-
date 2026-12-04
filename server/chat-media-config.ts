@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import {isChatProductionServerConfig,CHAT_PRODUCTION_ORIGIN} from './chat-production-config.ts';
+import {isChatProductionServerConfig,CHAT_PRODUCTION_ORIGIN,CHAT_PRODUCTION_SUPABASE_URL} from './chat-production-config.ts';
 import {DashboardError} from './dashboard-domain.ts';
 
 export const CHAT_MEDIA_MAX_BYTES=10*1024*1024;
@@ -28,7 +28,7 @@ export function readChatMediaConfig(env:NodeJS.ProcessEnv,connected:{projectId:s
  if(env.KRAKEN_CHAT_MEDIA_PROVIDER!=='supabase'||bucket!==(production?'kraken-chat-private-production':'kraken-chat-private-test')||!/^[A-Za-z0-9_-]{43,256}$/.test(secret)||!/^sb_secret_[A-Za-z0-9_-]{20,200}$/.test(supabaseSecret))throw new DashboardError('CHAT_MEDIA_CONFIGURATION_REQUIRED',503);
  let endpoint:URL;try{endpoint=new URL(env.KRAKEN_CHAT_MEDIA_SUPABASE_URL||'');}catch{throw new DashboardError('CHAT_MEDIA_CONFIGURATION_REQUIRED',503);}
  if(endpoint.protocol!=='https:'||!/^([a-z0-9]{20})\.supabase\.co$/.test(endpoint.hostname)||endpoint.username||endpoint.password||endpoint.pathname!=='/'||endpoint.search||endpoint.hash||endpoint.port)throw new DashboardError('CHAT_MEDIA_CONFIGURATION_REQUIRED',503);
- if(production&&endpoint.hostname==='utiwuwuprsrmaktciklx.supabase.co')throw new DashboardError('CHAT_MEDIA_PRODUCTION_CONFIGURATION_REQUIRED',503);
+ if(production&&endpoint.origin!==CHAT_PRODUCTION_SUPABASE_URL)throw new DashboardError('CHAT_MEDIA_PRODUCTION_CONFIGURATION_REQUIRED',503);
  const result:ChatMediaConfig={isTest:!production,provider:'supabase',projectId:connected.projectId,bucket,origin:connected.origin,ingestOrigin:connected.origin,secret,supabaseUrl:endpoint.origin,supabaseSecret};configs.add(result);return Object.freeze(result);
 }
 export function assertChatMediaConfig(config:ChatMediaConfig){if(!config||!configs.has(config))throw new DashboardError('CHAT_MEDIA_CONFIGURATION_REQUIRED',503);}
