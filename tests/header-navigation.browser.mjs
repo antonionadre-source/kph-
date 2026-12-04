@@ -167,6 +167,9 @@ test('main navigation is responsive, localized and keyboard operable without pro
     assert.ok(await browser.evaluate(`document.querySelector('.mobile-nav .header-primary-links a').getAttribute('href').startsWith('/fr/')`),'language changes update navigation immediately');
     await browser.evaluate(`window.__fixtureSetPage('contact')`);await frame();
     assert.equal((await state()).open,false,'page prop change closes the menu');
+    await browser.evaluate(`window.__fixtureSetPage('moveout')`);await frame();await click('#menuToggle');
+    assert.equal(await browser.evaluate(`document.querySelector('.mobile-nav .header-primary-links a').getAttribute('aria-current')`),'page','move-out cleaning marks its own destination active');
+    await key('Escape','Escape',27);
     await click('#menuToggle');await browser.viewport(1600,1000);await frame();
     assert.equal((await state()).open,false,'expanding to desktop closes mobile disclosure');
     await boot('fr',844,390);await click('#menuToggle');

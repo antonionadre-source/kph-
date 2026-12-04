@@ -56,7 +56,7 @@ export async function renderSeoHtml(root) {
           return HOME_APP_SSR_MARKER+preload+renderToString(<Application initialLanguage={language==='de'?'de-CH':language}/>);
         };
         export const local=(pathname,language)=>wrap(language,<><div className="kraken-home"><ApprovedHeader onNavigate={noop} page="local"/></div><LocalSeoContent route={resolveLocalSeoRoute(pathname)} language={language}/><Footer onNavigate={noop}/></>);
-        export const guide=(pathname,language)=>wrap(language,<><div className="kraken-home"><ApprovedHeader onNavigate={noop} page="local"/></div><TenancyGuideContent guide={pathname.startsWith('/ratgeber/')} language={language}/><Footer onNavigate={noop}/></>);
+        export const guide=(pathname,language)=>wrap(language,<><div className="kraken-home"><ApprovedHeader onNavigate={noop} page={pathname==='/umzugsreinigung'?'moveout':'local'}/></div><TenancyGuideContent guide={pathname.startsWith('/ratgeber/')} language={language}/><Footer onNavigate={noop}/></>);
         export const legal=(pathname,language)=>wrap(language,<><div className="kraken-home"><ApprovedHeader onNavigate={noop} page={pathname==='/terms'?'legal':'local'}/></div>{pathname==='/impressum'?<ImpressumPage onNavigate={noop}/>:pathname==='/gdpr'?<GDPRPage/>:<TermsPage onNavigate={noop}/>}<Footer onNavigate={noop}/></>);
         export const quote=language=>{const t=key=>bookingText(language,key);return wrap(language,<>
           <div className="kraken-home"><ApprovedHeader onNavigate={noop} page="calculator"/></div>
