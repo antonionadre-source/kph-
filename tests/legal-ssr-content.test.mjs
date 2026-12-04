@@ -27,7 +27,7 @@ test('the existing legal documents render complete readable content in all six l
       assert.ok(text.length>(kind==='impressum'?1500:3500),kind+language+' must contain the real document, not an introduction');
       assert.ok((html.match(/<h[234]\b/g)||[]).length>=3,kind+language);
       if(kind==='impressum'){assert.match(text,/CHE-435\.882\.969/);assert.match(text,/Seewadelstrasse 3/);assert.doesNotMatch(html,/opacity:0(?:[;"\s]|$)/);}
-      if(kind==='gdpr'){assert.match(text,/Resend/);assert.match(text,/Outlook/);}
+      if(kind==='gdpr'){assert.match(text,/Resend/);assert.match(text,/Outlook/);assert.match(text,/Supabase/);assert.match(text,/GPS/);assert.match(text,/Cloudflare/);assert.match(text,/50/);}
       if(kind==='terms'){assert.match(text,/Payrexx/);assert.ok((html.match(/<h2\b/g)||[]).length>=15);}
     }
   }finally{rmSync(folder,{recursive:true,force:true});}

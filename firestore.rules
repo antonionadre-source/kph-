@@ -20,6 +20,32 @@ service cloud.firestore {
         );
     }
 
+    // Browser chat is read-only. Mutations, read cursors, audit, mail and settings
+    // remain behind the authenticated server. No private e-mail data belongs here.
+    function chatStaff() {
+      return isStaffOrAdmin() || (request.auth != null
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'antonionadre2@gmail.com');
+    }
+    function chatReader(ownerUid) {
+      return request.auth != null
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && (request.auth.uid == ownerUid || chatStaff());
+    }
+    match /kraken_chat_conversations/{ownerUid} {
+      allow get: if chatReader(ownerUid);
+      allow list: if chatStaff();
+      allow write: if false;
+      match /messages/{messageId} {
+        allow get, list: if chatReader(ownerUid);
+        allow write: if false;
+      }
+    }
+
     match /maintenance_requests/{requestId} {
       allow read: if request.auth != null 
         && (resource.data.userId == request.auth.uid || isStaffOrAdmin());

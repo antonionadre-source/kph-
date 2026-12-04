@@ -131,6 +131,6 @@ export function shouldUseDedicatedGoogleSignIn(config: GoogleSignInRolloutConfig
   if (config.previewEnabled !== true || typeof search !== 'string') return false;
   return new URLSearchParams(search).get('kraken-google-preview') === '1';
 }
-export const dedicatedGoogleSignInConfigured = () => typeof window !== 'undefined' && shouldUseDedicatedGoogleSignIn(googleAuthConfig, window.location.search);
+export const dedicatedGoogleSignInConfigured = () => (import.meta as any).env?.VITE_KRAKEN_CHAT_TEST_ENABLED!=='true' && typeof window !== 'undefined' && shouldUseDedicatedGoogleSignIn(googleAuthConfig, window.location.search);
 export const prepareGoogleSignIn = () => dedicatedGoogleSignInConfigured() ? browserFlow.prepare() : Promise.resolve();
 export const requestGoogleAccessToken = (options?: { signal?: AbortSignal }) => dedicatedGoogleSignInConfigured() ? browserFlow.request(options) : Promise.reject(authError('auth/configuration-not-found'));

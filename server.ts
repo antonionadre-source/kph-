@@ -1,3 +1,4 @@
+import {createChatApplicationIntegration} from './server/chat-integration.ts';
 import express from "express";
 import dotenv from "dotenv";
 import path from "path";
@@ -56,6 +57,8 @@ async function configureApplication() {
   app.use(compression());
   app.use(sameOriginCors);
   const booking = createBookingHandlers({schedulePaymentEmails:createVercelPaymentEmailScheduler(runningOnVercel)});
+  const chatIntegration=createChatApplicationIntegration({getBookingRuntime:booking.initialize});
+  chatIntegration.mountEarly(app);
   app.post('/api/booking/payrexx/webhook', express.raw({ type: 'application/json', limit: '32kb' }), booking.webhook);
   app.post('/api/booking/email/webhook', express.raw({ type: 'application/json', limit: '32kb' }), booking.emailWebhook);
   const contactIntake = createContactIntakeHandlers();
@@ -86,6 +89,7 @@ async function configureApplication() {
     res.status(error?.type === 'entity.too.large' ? 413 : 400).json({ error: { code: 'INVALID_BODY' } });
   }) as express.ErrorRequestHandler);
   app.use(express.json());
+  chatIntegration.mountAuthenticated(app);
   app.use(booking.middleware);
 
   app.get("/api/health", (req, res) => {

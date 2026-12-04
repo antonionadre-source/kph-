@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function approvedTestIdentity() {
+      return request.auth != null
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'antonionadre2@gmail.com',
+          'antonionadre2+kraken-chat-test@gmail.com'
+        ];
+    }
+    function testOwner() {
+      return approvedTestIdentity()
+        && request.auth.token.email.lower() == 'antonionadre2@gmail.com';
+    }
+    function conversationReader(ownerUid) {
+      return approvedTestIdentity() && (request.auth.uid == ownerUid || testOwner());
+    }
+    match /kraken_chat_conversations/{ownerUid} {
+      allow get: if conversationReader(ownerUid);
+      allow list: if testOwner();
+      allow create, update, delete: if false;
+      match /messages/{messageId} {
+        allow get, list: if conversationReader(ownerUid);
+        allow create, update, delete: if false;
+      }
+    }
+    // All private data and every mutation stay behind the verified TEST server.
+    // Production rules, staff accounts and collections are not changed here.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

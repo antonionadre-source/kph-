@@ -14,6 +14,8 @@ import { getRegularMinimumHours, PRICING_LIMITS, pricingConfig, type BookingSele
 import { customerText, customerServiceLabels, customerExtraLabel, customerError, type CustomerTranslator } from './customerCopy';
 import { myKrakenName } from '../../src/account/brand';
 import { clearRegistrationDraft, readRegistrationDraft } from '../../src/account/registration-draft';
+import {ChatEntry,ChatPreferences,useKrakenChat} from './chat/ChatProvider';
+import {chatLocale} from '../../src/chat/copy';
 import { onlineCheckoutOffered } from '../../src/config/payment-methods';
 const SERVICES: ServiceId[] = ['windows', 'regular', 'deep', 'moveout', 'construction', 'moving'];
 const LANGUAGES: Array<[
@@ -147,6 +149,16 @@ export default function CustomerDashboard({ data, gateway, tab, onTabChange, ref
         setDialog({ kind: 'wizard', seed: { propertyId: chosen?.id, service: chosen?.favoriteService } });
     }
     function openBooking(booking: Booking) { setDialog({ kind: 'booking', id: booking.id, fallback: booking }); }
+    useEffect(() => {
+        const openFromChat = (event: Event) => {
+            const id = (event as CustomEvent<{bookingId?:unknown}>).detail?.bookingId;
+            if (typeof id !== 'string') return;
+            const booking = data.bookings.find(row => row.id === id && row.customerId === data.session.uid);
+            if (booking) openBooking(booking);
+        };
+        window.addEventListener('kraken-chat-open-booking', openFromChat);
+        return () => window.removeEventListener('kraken-chat-open-booking', openFromChat);
+    }, [data.bookings, data.session.uid]);
     async function archiveProperty() {
         if (dialog?.kind !== 'archive' || archiveBusy)
             return;
@@ -208,14 +220,14 @@ export default function CustomerDashboard({ data, gateway, tab, onTabChange, ref
 
     {tab === 'bookings' && <>
       <header className="customer-page-heading" data-kraken-tour="orders"><div><p className="customer-eyebrow">{t("Cada detalle, en su sitio")}</p><h1>{t("Mis encargos")}</h1><p>{t("Solicitudes, citas, mensajes y pagos.")}</p></div><button className="button" onClick={() => startRequest()}><Icon name="plus"/>{t("Solicitar servicio")}</button></header>
-      <div className="customer-filter-row" aria-label={t("Filtrar encargos")}>{([['all', t("Todos")], ['active', t("En curso")], ['completed', t("Completados")], ['cancelled', t("Cancelados")]] as const).map(([value, label]) => <button key={value} className={`customer-filter ${bookingFilter === value ? 'selected' : ''}`} aria-pressed={bookingFilter === value} onClick={() => setBookingFilter(value)}>{label}</button>)}</div>
-      {visibleBookings.length ? <div className="customer-booking-list">{visibleBookings.map(booking => <article className="card customer-booking-row" key={booking.id}><span className="icon-tile"><Icon name={booking.service} size={27}/></span><div className="customer-booking-summary"><span className="customer-reference">{booking.reference}{booking.isTest ? ' · TEST' : ''}</span><h2>{SERVICE_LABELS[booking.service]}</h2><p>{booking.propertySnapshot.name} · {booking.propertySnapshot.city}</p><p className="customer-small">{t(bookingDate(booking).label)}: {dateLabel(bookingDate(booking).start, language)}{" " + t("\u00B7 hora de Z\u00FArich")}</p><div className="customer-status-group"><CustomerStatus booking={booking}/></div></div><div className="customer-booking-price"><strong><CustomerPrice cents={(booking.confirmedPrice ?? booking.price).totalCents}/></strong><button className="button secondary" onClick={() => openBooking(booking)}>{t("Ver detalles") + " "}<Icon name="right" size={17}/></button><button className="customer-text-link" onClick={() => setDialog({ kind: 'repeat', booking })}><Icon name="repeat" size={16}/>{t("Pedir de nuevo")}</button></div></article>)}</div> : <Empty title={t("No hay encargos en esta vista")} text={t("Cuando solicites un servicio, encontrar\u00E1s aqu\u00ED su estado y los siguientes pasos.")} action={<button className="button" onClick={() => startRequest()}>{t("Solicitar servicio")}</button>}/>}
+      <ChatEntry/><div className="customer-filter-row" aria-label={t("Filtrar encargos")}>{([['all', t("Todos")], ['active', t("En curso")], ['completed', t("Completados")], ['cancelled', t("Cancelados")]] as const).map(([value, label]) => <button key={value} className={`customer-filter ${bookingFilter === value ? 'selected' : ''}`} aria-pressed={bookingFilter === value} onClick={() => setBookingFilter(value)}>{label}</button>)}</div>
+      {visibleBookings.length ? <div className="customer-booking-list">{visibleBookings.map(booking => <article className="card customer-booking-row" key={booking.id}><span className="icon-tile"><Icon name={booking.service} size={27}/></span><div className="customer-booking-summary"><span className="customer-reference">{booking.reference}{booking.isTest ? ' · TEST' : ''}</span><h2>{SERVICE_LABELS[booking.service]}</h2><p>{booking.propertySnapshot.name} · {booking.propertySnapshot.city}</p><p className="customer-small">{t(bookingDate(booking).label)}: {dateLabel(bookingDate(booking).start, language)}{" " + t("\u00B7 hora de Z\u00FArich")}</p><div className="customer-status-group"><CustomerStatus booking={booking}/></div></div><div className="customer-booking-price"><strong><CustomerPrice cents={(booking.confirmedPrice ?? booking.price).totalCents}/></strong><button className="button secondary" onClick={() => openBooking(booking)}>{t("Ver detalles") + " "}<Icon name="right" size={17}/></button><ChatEntry bookingId={booking.id}/><button className="customer-text-link" onClick={() => setDialog({ kind: 'repeat', booking })}><Icon name="repeat" size={16}/>{t("Pedir de nuevo")}</button></div></article>)}</div> : <Empty title={t("No hay encargos en esta vista")} text={t("Cuando solicites un servicio, encontrar\u00E1s aqu\u00ED su estado y los siguientes pasos.")} action={<button className="button" onClick={() => startRequest()}>{t("Solicitar servicio")}</button>}/>}
     </>}
 
     {tab === 'account' && <>
       <header className="customer-page-heading" data-kraken-tour="account"><div><p className="customer-eyebrow">{t("Tu informaci\u00F3n")}</p><h1>{t("Mi cuenta")}</h1><p>{t("Mant\u00E9n tus datos de contacto al d\u00EDa.")}</p></div></header>
       <ProfileForm customer={customer ?? { id: data.session.uid, name: data.session.name, email: data.session.email, phone: '', locale: data.session.locale, isTest: false }} gateway={gateway} onSaved={async () => { notify(t("Perfil actualizado.")); await refreshAfterMutation(); }}/>
-      <section className="card customer-account-help"><h2>{t("\u00BFNecesito una cuenta para pedir un servicio?")}</h2><p>{t("Este panel utiliza una cuenta para guardar viviendas e historial. La") + " "}<a href={quoteUrl}>{t("calculadora p\u00FAblica")}</a>{" " + t("permite continuar como invitado.")}</p><p className="muted">{t("Cambiar el idioma preferido guarda tu elecci\u00F3n para las comunicaciones. La interfaz conserva el idioma elegido en la web.")}</p></section>
+      <ChatPreferences/><section className="card customer-account-help"><h2>{t("\u00BFNecesito una cuenta para pedir un servicio?")}</h2><p>{t("Este panel utiliza una cuenta para guardar viviendas e historial. La") + " "}<a href={quoteUrl}>{t("calculadora p\u00FAblica")}</a>{" " + t("permite continuar como invitado.")}</p><p className="muted">{t("Cambiar el idioma preferido guarda tu elecci\u00F3n para las comunicaciones. La interfaz conserva el idioma elegido en la web.")}</p></section>
     </>}
 
     {dialog?.kind === 'property' && <PropertyEditor property={dialog.property} initial={dialog.initial} continuing={Boolean(dialog.repeat)} requesting={Boolean(dialog.requestSeed)} gateway={gateway} onClose={() => setDialog(null)} onSaved={async (property) => {
@@ -571,7 +583,7 @@ function RepeatService({ booking, properties, onClose, onUseCurrent, onUseSnapsh
     else
         onUseSnapshot(); }}>{choice === 'snapshot' ? t("Preparar copia") : t("Revisar nuevo servicio")}<Icon name="arrow" size={17}/></button></div></div></Modal>;
 }
-function BookingDetail({ booking, messages, capabilities, gateway, keys, onClose, onRefresh, onRepeat }: {
+export function BookingDetail({ booking, messages, capabilities, gateway, keys, onClose, onRefresh, onRepeat }: {
     booking: Booking;
     messages: PageProps['data']['messages'];
     capabilities: PageProps['data']['capabilities'];
@@ -582,6 +594,7 @@ function BookingDetail({ booking, messages, capabilities, gateway, keys, onClose
     onRepeat(booking: Booking): void;
 }) {
     const { language } = useTranslation();
+    const chat=useKrakenChat();
     const t: CustomerTranslator = (source, params) => customerText(language, source, params);
     const SERVICE_LABELS = customerServiceLabels(language);
     const [busy, setBusy] = useState<'accept' | 'pay' | 'message' | 'date' | null>(null);
@@ -610,7 +623,7 @@ function BookingDetail({ booking, messages, capabilities, gateway, keys, onClose
             const start=requestedDate(visibleDate,visibleTime);
             const text=t('Solicitud de nueva fecha: {date}. Kraken debe confirmar la disponibilidad; la fecha del encargo no se cambia automáticamente.',{date:dateLabel(start,language)});
             const payload={action:'requestNewDate',id:booking.id,text};
-            await gateway.sendMessage(booking.id,text,actionKey(keys,payload));keys.delete(JSON.stringify(payload));
+            if(chat)await chat.client.send({conversationId:booking.customerId,bookingId:booking.id,text,locale:chatLocale(language)},actionKey(keys,payload));else await gateway.sendMessage(booking.id,text,actionKey(keys,payload));keys.delete(JSON.stringify(payload));
             setNewDateVisible(false);setFeedback(t('La petición de fecha se ha enviado a Kraken. La cita actual sigue pendiente de su confirmación.'));await onRefresh();
         }catch(issue){setError(errorMessage(issue,t));}finally{setBusy(null);}
     }
@@ -665,7 +678,7 @@ function BookingDetail({ booking, messages, capabilities, gateway, keys, onClose
         setFeedback('');
         try {
             const payload = { action: 'sendMessage', id: booking.id, text };
-            await gateway.sendMessage(booking.id, text, actionKey(keys, payload));
+            if(chat)await chat.client.send({conversationId:booking.customerId,bookingId:booking.id,text,locale:chatLocale(language)},actionKey(keys,payload));else await gateway.sendMessage(booking.id, text, actionKey(keys, payload));
             keys.delete(JSON.stringify(payload));
             setMessage('');
             setFeedback(t("Mensaje registrado. Su estado de entrega aparece en la conversaci\u00F3n."));
@@ -693,7 +706,7 @@ function BookingDetail({ booking, messages, capabilities, gateway, keys, onClose
     <dl className="customer-review-list">{originalDate!==currentDate.start&&<div><dt>{t('Fecha anterior')}</dt><dd>{dateLabel(originalDate, language)}</dd></div>}<div><dt>{t(currentDate.label)}</dt><dd>{dateLabel(currentDate.start, language)}{pendingProposal && <small>{t("La propuesta actual requiere tu aceptaci\u00F3n; todav\u00EDa no es una nueva fecha confirmada.")}</small>}</dd></div><div><dt>{t("Direcci\u00F3n del encargo")}</dt><dd>{address(booking.propertySnapshot) || t('Dirección pendiente de completar')}<small>{booking.propertySnapshot.snapshotIncomplete ? t('Características pendientes de completar.') : <>{booking.propertySnapshot.rooms} {t('habitaciones')} · {booking.propertySnapshot.areaM2} m² · {booking.propertySnapshot.bathrooms} {t('baños')}</>}</small></dd></div><div><dt>{t("Alcance guardado")}</dt><dd><ScopeSummary scope={booking.scopeSnapshot}/>{booking.scopeSnapshot.extras.length ? booking.scopeSnapshot.extras.map(extra => customerExtraLabel(language, extra)).join(' · ') : !scopeHasQuantities(booking.scopeSnapshot) ? t("Sin extras seleccionados") : null}{booking.scopeSnapshot.notes && <small className="customer-preserve-text">{booking.scopeSnapshot.notes}</small>}</dd></div><div><dt>{t("Precio al solicitar")}</dt><dd><CustomerPrice cents={booking.price.totalCents}/></dd></div>{booking.confirmedPrice && <div><dt>{pendingProposal ? t("Precio de la propuesta") : t("Precio confirmado")}</dt><dd><Money cents={booking.confirmedPrice.totalCents}/></dd></div>}<div><dt>{t("Importe pagado")}</dt><dd><Money cents={booking.paidCents}/></dd></div>{booking.refundedCents>0&&<div><dt>{t("Importe devuelto")}</dt><dd><Money cents={booking.refundedCents}/></dd></div>}</dl>
     <p className="muted customer-small">{t("Fechas en la zona horaria de Z\u00FArich. La direcci\u00F3n y el alcance corresponden a esta solicitud y se conservan aunque despu\u00E9s edites la vivienda.")}</p>
     <ErrorText error={error}/>{feedback && <p className="customer-feedback" role="status">{feedback}</p>}
-    <section className="customer-conversation"><h3><Icon name="mail" size={21}/>{t("Mensajes de este encargo")}</h3><ol className="customer-message-list">{[...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).map(item => <li key={item.id} className={`customer-message ${item.author}`}><header><strong>{item.author === 'customer' ? t("T\u00FA") : item.author === 'admin' ? 'Kraken' : t("Estado del servicio")}</strong><time dateTime={item.createdAt}>{dateLabel(item.createdAt, language)}</time></header><p>{item.text}</p>{customerDeliveryLabel(item.delivery)&&<small>{t(customerDeliveryLabel(item.delivery))}</small>}</li>)}</ol>{!messages.length && <p className="muted">{t("Puedes preguntar aqu\u00ED por el alcance o la fecha de este servicio.")}</p>}{!booking.legacy && capabilities?.messages ? <form onSubmit={event => { void send(event); }} className="stack">{!capabilities?.emailReplies && <p className="info-note">{t('El mensaje se guardará en el panel. El envío por correo no está disponible ahora.')}</p>}<FormField label={t("Tu mensaje")}><textarea required minLength={1} maxLength={2000} rows={3} value={message} disabled={Boolean(busy)} onChange={event => setMessage(event.target.value)}/></FormField><button className="button secondary customer-message-send" disabled={Boolean(busy) || !message.trim()}><Icon name="send" size={18}/>{busy === 'message' ? t("Guardando\u2026") : t("Enviar mensaje")}</button></form> : <p className="info-note">{t('Los mensajes de este encargo no están disponibles ahora. Contacta con Kraken.')}</p>}</section>
+    {chat?<section className="customer-conversation"><ChatEntry bookingId={booking.id} onOpen={onClose}/><h3><Icon name="mail" size={21}/>{t("Mensajes de este encargo")}</h3><ol className="customer-message-list">{[...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).map(item => <li key={item.id} className={`customer-message ${item.author}`}><header><strong>{item.author === 'customer' ? t("T\u00FA") : item.author === 'admin' ? 'Kraken' : t("Estado del servicio")}</strong><time dateTime={item.createdAt}>{dateLabel(item.createdAt, language)}</time></header><p>{item.text}</p>{customerDeliveryLabel(item.delivery)&&<small>{t(customerDeliveryLabel(item.delivery))}</small>}</li>)}</ol>{!messages.length && <p className="muted">{t("Puedes preguntar aqu\u00ED por el alcance o la fecha de este servicio.")}</p>}</section>:<section className="customer-conversation"><h3><Icon name="mail" size={21}/>{t("Mensajes de este encargo")}</h3><ol className="customer-message-list">{[...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).map(item => <li key={item.id} className={`customer-message ${item.author}`}><header><strong>{item.author === 'customer' ? t("T\u00FA") : item.author === 'admin' ? 'Kraken' : t("Estado del servicio")}</strong><time dateTime={item.createdAt}>{dateLabel(item.createdAt, language)}</time></header><p>{item.text}</p>{customerDeliveryLabel(item.delivery)&&<small>{t(customerDeliveryLabel(item.delivery))}</small>}</li>)}</ol>{!messages.length && <p className="muted">{t("Puedes preguntar aqu\u00ED por el alcance o la fecha de este servicio.")}</p>}{!booking.legacy && capabilities?.messages ? <form onSubmit={event => { void send(event); }} className="stack">{!capabilities?.emailReplies && <p className="info-note">{t('El mensaje se guardará en el panel. El envío por correo no está disponible ahora.')}</p>}<FormField label={t("Tu mensaje")}><textarea required minLength={1} maxLength={2000} rows={3} value={message} disabled={Boolean(busy)} onChange={event => setMessage(event.target.value)}/></FormField><button className="button secondary customer-message-send" disabled={Boolean(busy) || !message.trim()}><Icon name="send" size={18}/>{busy === 'message' ? t("Guardando\u2026") : t("Enviar mensaje")}</button></form> : <p className="info-note">{t('Los mensajes de este encargo no están disponibles ahora. Contacta con Kraken.')}</p>}</section>}
     <div className="customer-dialog-actions"><button className="button secondary" disabled={Boolean(busy)} onClick={onClose}>{t("Cerrar")}</button><button className="button" disabled={Boolean(busy)} onClick={() => onRepeat(booking)}><Icon name="repeat" size={18}/>{t("Pedir de nuevo")}</button></div>
   </div></Modal>;
 }

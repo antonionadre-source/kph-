@@ -1,0 +1,54 @@
+{
+  "environment": "connected-test",
+  "productionChanges": false,
+  "googleBillingEnabled": false,
+  "firebaseProject": "kraken-chat-test",
+  "supabase": {
+    "organization": "Kraken",
+    "organizationId": "bntmsifmgndtchzsbxae",
+    "projectName": "Kraken Chat TEST",
+    "projectRef": "utiwuwuprsrmaktciklx",
+    "plan": "Free",
+    "region": "eu-central-2",
+    "bucket": "kraken-chat-private-test",
+    "private": true,
+    "allowedMimeTypes": [
+      "image/jpeg"
+    ],
+    "fileSizeLimitBytes": 3670016,
+    "versioning": false,
+    "browserSecretKeys": false
+  },
+  "ingest": {
+    "provider": "existing Vercel TEST application",
+    "path": "/api/kraken-dashboard/chat/media/upload",
+    "originalSelectionLimitBytes": 10485760,
+    "preparedUploadLimitBytes": 3670016,
+    "decodeAndStripBeforeFirstStorageWrite": true,
+    "cloudRunCreated": false,
+    "blazeActivated": false
+  },
+  "scheduler": {
+    "provider": "Cloudflare Workers Free",
+    "worker": "kraken-chat-test-runner",
+    "cron": "*/10 * * * *",
+    "runsPerDay": 144,
+    "publicHttpEntryPoint": false,
+    "authentication": "HMAC-SHA256 timestamp+UUID, private replay ledger",
+    "apiKeysInUrls": false,
+    "verifiedAutomaticRun": {
+      "finishedAt": "2026-12-04T03:50:30.816Z",
+      "workerVersion": "75b74902-0963-4683-8dba-ba9280a73154",
+      "state": "ok",
+      "email": "ok",
+      "media": "ok",
+      "whatsapp": "disabled"
+    }
+  },
+  "whatsapp": {
+    "enabled": false,
+    "reason": "Meta access and recipient/template setup pending",
+    "publicBusinessNumberChanged": false,
+    "historicalMessagesBackfilled": false
+  }
+}

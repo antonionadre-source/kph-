@@ -1,0 +1,32 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import type {ChatMediaAccess,ChatMediaClient,ChatPhotoReference} from '../../../src/chat/types';
+import {resolveChatPhotoSource} from '../../../src/chat/photo-presentation';
+import {directChatText} from '../../../src/chat/direct-copy';
+import {ChatPhotos,type ChatPhotoView} from './ChatPhotos';
+type HomeChoice={id:string;name:string};
+const deletedPhotoEvent='kraken-chat-photo-deleted';
+export function PrivateChatPhotos({photos,media,language,owner=false,canDelete=false,homes=[]}:{key?:string;photos:readonly ChatPhotoReference[];media?:ChatMediaClient;language:string;owner?:boolean;canDelete?:boolean;homes?:readonly HomeChoice[]}){
+ const [access,setAccess]=useState<ChatMediaAccess[]>([]),[failed,setFailed]=useState(false),[version,setVersion]=useState(0),[savePhoto,setSavePhoto]=useState<ChatPhotoView|null>(null),[homeId,setHomeId]=useState(''),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState(''),[saved,setSaved]=useState(false);
+ const dialog=useRef<HTMLDialogElement>(null),complete=useRef<((saved:boolean)=>void)|null>(null),lastErrorRefresh=useRef(0),deleted=useRef(new Set<string>()),ids=photos.map(photo=>photo.id).join('\0');
+ const [deletedVersion,setDeletedVersion]=useState(0);
+ const deletedStatus=useRef<HTMLParagraphElement>(null);
+ const d=(key:Parameters<typeof directChatText>[1])=>directChatText(language,key);
+ useEffect(()=>{const remove=(event:Event)=>{const id=(event as CustomEvent<unknown>).detail;if(typeof id!=='string'||!photos.some(photo=>photo.id===id)||deleted.current.has(id))return;deleted.current.add(id);setAccess(previous=>previous.filter(photo=>photo.id!==id));setDeletedVersion(value=>value+1);};window.addEventListener(deletedPhotoEvent,remove);return()=>window.removeEventListener(deletedPhotoEvent,remove);},[ids]);
+ useEffect(()=>{let active=true,timer:ReturnType<typeof setTimeout>|undefined;const remainingPhotos=photos.filter(photo=>!deleted.current.has(photo.id));setAccess(previous=>previous.filter(photo=>remainingPhotos.some(reference=>reference.id===photo.id)&&photo.expiresAt>Date.now()));setFailed(Boolean(remainingPhotos.length&&!media));if(media&&remainingPhotos.length)void Promise.allSettled(remainingPhotos.map(photo=>media.access(photo.id))).then(results=>{if(!active)return;const authorized=results.flatMap(result=>result.status==='fulfilled'&&!deleted.current.has(result.value.id)&&result.value.expiresAt>Date.now()&&resolveChatPhotoSource(result.value.src,location.origin)&&resolveChatPhotoSource(result.value.thumbnail,location.origin)?[result.value]:[]);setAccess(authorized);setFailed(authorized.length!==remainingPhotos.filter(photo=>!deleted.current.has(photo.id)).length);if(authorized.length){const remaining=Math.max(1000,Math.min(...authorized.map(photo=>photo.expiresAt))-Date.now()-15000);timer=setTimeout(()=>{if(active)setVersion(value=>value+1);},remaining);}});return()=>{active=false;if(timer)clearTimeout(timer);};},[media,ids,version,deletedVersion]);
+ useEffect(()=>()=>{complete.current?.(false);complete.current=null;},[]);
+ useEffect(()=>{const element=dialog.current;if(!element||!savePhoto)return;const previous=document.activeElement as HTMLElement|null;element.showModal();return()=>{element.close();previous?.isConnected&&previous.focus();};},[savePhoto]);
+ const refresh=useCallback(()=>{setFailed(true);if(Date.now()-lastErrorRefresh.current<30000)return;lastErrorRefresh.current=Date.now();setVersion(value=>value+1);},[]);
+ if(!photos.length)return null;
+ const views=access.filter(photo=>!deleted.current.has(photo.id)).map((photo,index)=>({id:photo.id,src:photo.src,thumbnail:photo.thumbnail,alt:directChatText(language,'photo',{count:index+1})}));
+ function close(){if(saving)return;setSavePhoto(null);complete.current?.(false);complete.current=null;}
+ async function save(){if(!media||!savePhoto||!homes.some(home=>home.id===homeId)||saving)return;setSaving(true);setSaveError('');try{await media.saveProperty(savePhoto.id,homeId,'save-photo-'+savePhoto.id+'-'+homeId);setSaved(true);setSaving(false);setSavePhoto(null);complete.current?.(true);complete.current=null;}catch{setSaveError(d('photoSaveFailed'));setSaving(false);}}
+ async function remove(photo:ChatPhotoView){if(!media||!canDelete||!photos.some(reference=>reference.id===photo.id))return false;const result=await media.cancel(photo.id,'delete-chat-photo-'+photo.id);if(result.deleted!==true)return false;deleted.current.add(photo.id);setAccess(previous=>previous.filter(value=>value.id!==photo.id));setDeletedVersion(value=>value+1);window.dispatchEvent(new CustomEvent(deletedPhotoEvent,{detail:photo.id}));requestAnimationFrame(()=>deletedStatus.current?.focus({preventScroll:true}));return true;}
+ return <div className="kr-chat-private-photos">
+  {views.length>0&&<ChatPhotos photos={views} language={language} owner={owner} onSourceError={refresh} onDeletePhoto={canDelete&&media?remove:undefined} onSaveHome={owner&&homes.length&&media?photo=>new Promise<boolean>(resolve=>{complete.current=resolve;setSavePhoto(photo);setHomeId('');setSaveError('');setSaved(false);}):undefined}/>}
+  {!views.length&&!failed&&photos.some(photo=>!deleted.current.has(photo.id))&&<p role="status">{d('photoLoading')}</p>}
+  {photos.some(photo=>deleted.current.has(photo.id))&&<p ref={deletedStatus} className="kr-chat-photo-deleted" role="status" tabIndex={-1}>{d('photoDeleted')}</p>}
+  {failed&&<p role="status">{d('photoUnavailable')} <button type="button" onClick={()=>setVersion(value=>value+1)}>{d('photoRetry')}</button></p>}
+  {saved&&<p role="status">{d('photoSavedHome')}</p>}
+  {savePhoto&&<dialog ref={dialog} className="kr-chat-home-picker" aria-label={d('saveHome')} onCancel={event=>{event.preventDefault();event.stopPropagation();close();}} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}}}><form onSubmit={event=>{event.preventDefault();void save();}}><h2>{d('saveHome')}</h2><label>{d('photoChooseHome')}<select value={homeId} disabled={saving} onChange={event=>setHomeId(event.target.value)}><option value="">{d('photoChooseHome')}</option>{homes.map(home=><option key={home.id} value={home.id}>{home.name}</option>)}</select></label>{saveError&&<p role="alert">{saveError}</p>}<div><button type="button" disabled={saving} onClick={close}>{d('photoDismiss')}</button><button type="submit" disabled={saving||!homeId}>{saving?d('photoSaving'):d('saveHome')}</button></div></form></dialog>}
+ </div>;
+}

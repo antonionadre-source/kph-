@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { AdminAction, Booking, Customer, Locale, PageProps, ThreadMessage } from '../../src/dashboard/types';
 import { effectiveTotal, refundableCents, ledgerSummary, GatewayError, TERMS_VERSION } from '../../src/dashboard/domain';
 import { Badge, Empty, ErrorText, FormField, Icon, Modal, Money } from './ui';
@@ -6,6 +6,9 @@ import './admin.css';
 import { useTranslation } from '../../i18n';
 import { adminCopy, adminLanguage, adminServices, ADMIN_LOCALE_NAMES as LOCALE_NAMES, type AdminTranslator } from './adminCopy';
 import ContactEnquiries from './ContactEnquiries';
+import {AdminChatInbox,ChatEntry,ChatSettings,ChatUnreadBadge,useKrakenChat} from './chat/ChatProvider';
+import {chatText} from '../../src/chat/copy';
+import {adminMessagesBooking,messagesShellText} from './messages-shell-copy';
 
 type Filter = 'all' | 'requested' | 'payment' | 'refund' | 'mail';
 type DialogAction = 'confirm' | 'propose_date' | 'cancel' | 'start' | 'complete' | 'request_refund' | 'retry_message';
@@ -40,10 +43,11 @@ function activeAppointment(booking: Booking) { return booking.status === 'date_p
 
 export default function AdminDashboard(props: PageProps) {
   const {language} = useTranslation();
+  const chat=useKrakenChat();
   const locale = adminLanguage(language), t = adminCopy(locale), SERVICE_LABELS = adminServices(t);
   const dateLabel = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat(locale, {timeZone:"Europe/Zurich",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(value)) : t("Por confirmar");
   const DELIVERY_NAMES: Record<string, string> = { draft: t("Borrador"), queued: t("En cola"), sent: t("Aceptado por el proveedor"), delivered: t("Entregado"), bounced: t("Rechazado por el proveedor"), unknown: t("Estado de envío por verificar"), failed: t("Incidencia de envío"), demo: t("Ejemplo TEST") };
-  const TITLES: Record<string, string> = { today: t("Tu jornada de trabajo."), orders: t("Tus encargos, en orden."), agenda: t("Agenda de servicios"), customers: t("Tus clientes"), cash: t("Caja"), messages: t("Mensajes"), settings: t("Ajustes del servicio") };
+  const TITLES: Record<string, string> = { today: t("Tu jornada de trabajo."), orders: t("Tus encargos, en orden."), agenda: t("Agenda de servicios"), customers: t("Tus clientes"), cash: t("Caja"), messages: t("Mensajes"), contacts:messagesShellText(language,'contacts'), settings: t("Ajustes del servicio") };
   const { data, gateway, tab, onTabChange, refresh, notify } = props;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -70,6 +74,15 @@ export default function AdminDashboard(props: PageProps) {
   const canRetryMessages = canWriteMessages && data.capabilities?.emailReplies === true;
   const canRefund = data.capabilities?.refunds === true;
   const selectedMessages = selected ? data.messages.filter(m => m.bookingId === selected.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
+  useEffect(()=>{
+    const openBooking=(event:Event)=>{
+      const booking=adminMessagesBooking(data,(event as CustomEvent)?.detail?.bookingId);
+      if(!booking)return;
+      setSelectedId(booking.id);setError('');setMessageText('');onTabChange('orders');
+    };
+    window.addEventListener('kraken-chat-open-booking',openBooking);
+    return()=>window.removeEventListener('kraken-chat-open-booking',openBooking);
+  },[data.session.role,data.bookings,onTabChange]);
 
   const matches = (booking: Booking) => {
     const search = `${booking.reference} ${customerName(props, booking, t)} ${booking.propertySnapshot.city} ${SERVICE_LABELS[booking.service]}`.toLowerCase();
@@ -134,7 +147,7 @@ export default function AdminDashboard(props: PageProps) {
 
   const showStats = tab === 'today';
   const showOrders = tab === 'today' || tab === 'orders';
-  const showRail = ['today', 'orders', 'agenda', 'messages'].includes(tab);
+  const showRail = ['today', 'orders', 'agenda', 'messages'].includes(tab)&&!(chat&&tab==='messages');
   const statCards = [
     { label: t("Por confirmar"), count: waiting.length, icon: 'calendar' as const, filter: 'requested' as Filter },
     { label: t("Pagos pendientes"), count: pending.length, icon: 'cash' as const, filter: 'payment' as Filter },
@@ -143,6 +156,7 @@ export default function AdminDashboard(props: PageProps) {
   ];
   const auditLabels: Record<string, string> = { requested: t('Solicitud recibida'), confirm: t('Revisar y confirmar'), propose_date: t('Proponer otra fecha'), cancel: t('Cancelación registrada'), start: t('Servicio iniciado'), complete: t('Servicio finalizado'), request_refund: t('Devolución solicitada'), retry_message: t('Reenvío solicitado'), accept_proposal: t('Propuesta aceptada por el cliente'), message: t('Mensaje registrado'), checkout_requested: t('Preparación de pago solicitada') };
 
+  if(chat&&tab==='messages')return <div className="admin-page admin-page-messages"><AdminChatInbox/></div>;
   return <div className="admin-page">
     <header className="admin-page-heading">
       <div><p className="eyebrow">{t("KRAKEN · TU ESPACIO DE TRABAJO")}</p><h1>{TITLES[tab] || TITLES.today}</h1></div>
@@ -153,7 +167,7 @@ export default function AdminDashboard(props: PageProps) {
       <div className="admin-main">
         {showStats && <section aria-labelledby="today-heading">
           <div className="section-heading"><h2 id="today-heading">{t("Por hacer hoy")}</h2><p className="muted">{t("Encargos que necesitan una acción")}</p></div>
-          <div className="admin-stats">
+          {chat&&<button type="button" className="card admin-stat" onClick={()=>onTabChange('messages')}><Icon name="mail"/><span>{chatText(locale,'messages')}</span><ChatUnreadBadge/></button>}<div className="admin-stats">
             {statCards.map(stat => <button key={stat.label} className={`card admin-stat ${filter === stat.filter ? 'active' : ''}`} onClick={() => { setFilter(stat.filter); onTabChange('orders'); }}>
               <span className="icon-tile"><Icon name={stat.icon} size={27}/></span><span><span className="stat-label">{stat.label}</span><strong>{stat.count}</strong></span>
             </button>)}
@@ -202,6 +216,7 @@ export default function AdminDashboard(props: PageProps) {
           <p className="muted">{t("Los importes netos son cobros menos devoluciones; no incluyen costes ni representan beneficio.")}</p>
         </section> : <ErrorText error={t("Hay un registro financiero incoherente. Actualiza y revisa antes de mostrar la caja.")}/>)}
 
+        {tab === 'contacts'&&data.session.role==='admin'&&<ContactEnquiries enquiries={data.contactEnquiries||[]} locale={locale}/>}
         {tab === 'messages' && <>{data.session.role === 'admin' && <ContactEnquiries enquiries={data.contactEnquiries || []} locale={locale}/>}<section aria-labelledby="messages-heading">
           <div className="section-heading"><h2 id="messages-heading">{t("Cada conversación, con su encargo")}</h2><span className="muted">{failedMessages.length}{' '}{t("incidencias")}</span></div>
           <div className="stack">{data.bookings.filter(booking => data.messages.some(message => message.bookingId === booking.id)).map(booking => {
@@ -213,7 +228,7 @@ export default function AdminDashboard(props: PageProps) {
         </section></>}
 
         {tab === 'settings' && <section aria-labelledby="settings-heading" className="stack">
-          <div className="section-heading"><h2 id="settings-heading">{t("Tu operativa, sin sorpresas")}</h2></div>
+          <ChatSettings/><div className="section-heading"><h2 id="settings-heading">{t("Tu operativa, sin sorpresas")}</h2></div>
           <section className="card admin-settings-card"><span className="icon-tile"><Icon name="card"/></span><div><h3>{t("Pago íntegro después de confirmar")}</h3><p>{t("Kraken confirma la fecha y el precio. El cliente paga el 100 % antes del servicio. El pago se reconoce únicamente cuando el servidor verifica la transacción.")}</p></div></section>
           <section className="card admin-settings-card"><span className="icon-tile"><Icon name="shield"/></span><div><h3>{t("Condiciones")}{' '}{TERMS_VERSION}</h3><p>{t("Cada encargo conserva la vivienda, alcance, precio, idioma y condiciones aceptadas. Editar una vivienda no cambia los encargos anteriores.")}</p><p className="muted">{t("Los importes reembolsables se determinan según las condiciones vigentes y la transacción; este panel no añade penalizaciones.")}</p></div></section>
           <section className="card admin-settings-card"><span className="icon-tile"><Icon name="user"/></span><div><h3>{t("Cuenta del propietario")}</h3><dl className="admin-definition"><div><dt>{t("Nombre")}</dt><dd>{data.session.name}</dd></div><div><dt>{t("Correo")}</dt><dd>{data.session.email}</dd></div><div><dt>{t("Idioma")}</dt><dd>{LOCALE_NAMES[data.session.locale]}</dd></div><div><dt>{t("Entorno")}</dt><dd>{t("Servicios conectados por el proyecto")}</dd></div></dl></div></section>
@@ -243,7 +258,7 @@ export default function AdminDashboard(props: PageProps) {
             <details className="admin-snapshot"><summary>{t("Vivienda y alcance guardados")}</summary><p><strong>{selected.propertySnapshot.name}</strong><br/>{selected.propertySnapshot.street} {selected.propertySnapshot.number}<br/>{selected.propertySnapshot.postalCode} {selected.propertySnapshot.city}</p><p>{selected.propertySnapshot.snapshotIncomplete ? "—" : selected.propertySnapshot.rooms}{' '}{t("habitaciones ·")}{' '}{selected.propertySnapshot.snapshotIncomplete ? "—" : selected.propertySnapshot.areaM2} m² · {selected.propertySnapshot.snapshotIncomplete ? "—" : selected.propertySnapshot.bathrooms}{' '}{t("baños")}</p>{selected.scopeSnapshot.extras.length > 0 && <p>{t("Extras:")}{' '}{selected.scopeSnapshot.extras.join(', ')}</p>}{selected.scopeSnapshot.notes && <p>{selected.scopeSnapshot.notes}</p>}<p className="muted">{t("Condiciones")}{' '}{selected.terms.version} · {dateLabel(selected.terms.acceptedAt)}</p></details>
           </section>
           {!selected.legacy && selected.paidCents > selected.refundedCents && <section className="card admin-refund-card"><span className="icon-tile"><Icon name="repeat" size={26}/></span><h3>{selected.refundStatus === 'processing' ? t("Devolución en proceso") : t("Revisar devolución")}</h3><p>{t("Importe autorizado según las condiciones:")}{' '}<strong><Money cents={selected.refundableAllowanceCents === null ? null : refundableCents(selected)}/></strong>.</p><p className="muted">{t("Revisa las condiciones y el importe antes de solicitarla.")}</p><button className="button secondary" disabled={!canRefund || refundableCents(selected) === 0 || selected.refundStatus === 'processing'} onClick={() => openAction('request_refund', selected)}>{selected.refundStatus === 'processing' ? t("Esperando confirmación") : t("Revisar devolución")}</button>{refundableCents(selected) === 0 && <p className="muted">{t("No hay un importe autorizado disponible para una nueva solicitud de devolución.")}</p>}{!canRefund && <p className="muted">{t("Devoluciones pendientes de configuración.")}</p>}</section>}
-          <section className="card admin-messages-card"><h3><Icon name="mail"/>{t("Mensajes del encargo")}</h3><div className="admin-messages-list">{selectedMessages.length ? selectedMessages.map(message => <article className={`admin-message ${message.author}`} key={message.id}><header><strong>{message.author === 'admin' ? 'Kraken' : message.author === 'system' ? t("Sistema") : t("Cliente")}</strong><time dateTime={message.createdAt}>{dateLabel(message.createdAt)}</time></header><p>{message.text}</p><small className={message.delivery === 'failed' ? 'danger-text' : 'muted'}>{DELIVERY_NAMES[message.delivery] || t("Estado de envío por verificar")}</small>{message.delivery === 'failed' && !selected.legacy && <button className="text-button" disabled={busy || !canRetryMessages} onClick={() => openAction('retry_message', selected, message.id)}><Icon name="repeat" size={15}/>{t("Revisar reenvío")}</button>}</article>) : <p className="muted">{t("No hay mensajes todavía.")}</p>}</div>{!selected.legacy && <form onSubmit={sendMessage}><FormField label={t("Nuevo mensaje")}><textarea rows={3} maxLength={4000} disabled={busy || !canWriteMessages} value={messageText} onChange={event => setMessageText(event.target.value)} placeholder={t("Escribe sobre este encargo…")} required/></FormField><button className="button secondary" disabled={busy || !canWriteMessages || !messageText.trim()}><Icon name="send" size={17}/>{busy ? t("Guardando…") : t("Registrar mensaje")}</button>{!canWriteMessages && <p className="muted">{t("Mensajería pendiente de configuración. Los mensajes existentes siguen disponibles.")}</p>}{canWriteMessages && data.capabilities?.emailReplies !== true && <p className="muted">{t("Los mensajes se guardan en el panel; el envío por correo todavía no está disponible.")}</p>}</form>}</section>
+          {chat?<section className="card admin-messages-card"><ChatEntry conversationId={selected.customerId} bookingId={selected.id} onOpen={()=>onTabChange('messages')}/><h3><Icon name="mail"/>{t("Mensajes del encargo")}</h3><div className="admin-messages-list">{selectedMessages.length ? selectedMessages.map(message => <article className={`admin-message ${message.author}`} key={message.id}><header><strong>{message.author === 'admin' ? 'Kraken' : message.author === 'system' ? t("Sistema") : t("Cliente")}</strong><time dateTime={message.createdAt}>{dateLabel(message.createdAt)}</time></header><p>{message.text}</p><small className={message.delivery === 'failed' ? 'danger-text' : 'muted'}>{DELIVERY_NAMES[message.delivery] || t("Estado de envío por verificar")}</small></article>) : <p className="muted">{t("No hay mensajes todavía.")}</p>}</div></section>:<section className="card admin-messages-card"><h3><Icon name="mail"/>{t("Mensajes del encargo")}</h3><div className="admin-messages-list">{selectedMessages.length ? selectedMessages.map(message => <article className={`admin-message ${message.author}`} key={message.id}><header><strong>{message.author === 'admin' ? 'Kraken' : message.author === 'system' ? t("Sistema") : t("Cliente")}</strong><time dateTime={message.createdAt}>{dateLabel(message.createdAt)}</time></header><p>{message.text}</p><small className={message.delivery === 'failed' ? 'danger-text' : 'muted'}>{DELIVERY_NAMES[message.delivery] || t("Estado de envío por verificar")}</small>{message.delivery === 'failed' && !selected.legacy && <button className="text-button" disabled={busy || !canRetryMessages} onClick={() => openAction('retry_message', selected, message.id)}><Icon name="repeat" size={15}/>{t("Revisar reenvío")}</button>}</article>) : <p className="muted">{t("No hay mensajes todavía.")}</p>}</div>{!selected.legacy && <form onSubmit={sendMessage}><FormField label={t("Nuevo mensaje")}><textarea rows={3} maxLength={4000} disabled={busy || !canWriteMessages} value={messageText} onChange={event => setMessageText(event.target.value)} placeholder={t("Escribe sobre este encargo…")} required/></FormField><button className="button secondary" disabled={busy || !canWriteMessages || !messageText.trim()}><Icon name="send" size={17}/>{busy ? t("Guardando…") : t("Registrar mensaje")}</button>{!canWriteMessages && <p className="muted">{t("Mensajería pendiente de configuración. Los mensajes existentes siguen disponibles.")}</p>}{canWriteMessages && data.capabilities?.emailReplies !== true && <p className="muted">{t("Los mensajes se guardan en el panel; el envío por correo todavía no está disponible.")}</p>}</form>}</section>}
           <details className="card admin-audit"><summary>{t("Actividad del encargo")}</summary><ol>{data.audit.filter(event => event.bookingId === selected.id).map(event => <li key={event.id}><strong>{auditLabels[event.action] || t("Actividad registrada")}</strong><small>{dateLabel(event.createdAt)} · {event.actor}{event.isTest ? ' · TEST' : ''}</small></li>)}</ol>{!data.audit.some(event => event.bookingId === selected.id) && <p className="muted">{t("Sin actividad registrada.")}</p>}</details>
         </> : <Empty title={t("Selecciona un encargo")} text={t("Aquí encontrarás la fecha, pago y conversación correspondientes.")}/>}
       </aside>}

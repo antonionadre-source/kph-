@@ -7,6 +7,7 @@ import { getGDPRTranslation } from '../components/legal/privacy.ts';
 import { businessHoursLongLabel } from '../src/config/business-hours.mjs';
 import { accountPrivacyCopy } from '../src/account/privacy-copy.ts';
 import { draftPrivacyCopy } from '../src/account/draft-privacy-copy.ts';
+import { chatPrivacyCopy } from '../src/account/chat-privacy-copy.ts';
 
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 // The supplied descriptor permits only these six literal changes to liabilityP1.
@@ -94,20 +95,20 @@ test('unknown locale inputs cannot select object prototypes, and document data c
   assert.equal(getImpressumDocument('de').common.owner, 'Antonio Nadre Gomes Mendes');
 });
 
-test('privacy preserves previous legal clauses while appending the authorised account and temporary draft notice', async () => {
+test('privacy preserves previous legal clauses while adding account, draft and chat notices', async () => {
   let current = await readFile(new URL('../components/legal/privacy.ts', import.meta.url), 'utf8');
   for (const locale of Object.keys(accountPrivacyCopy) as Array<keyof typeof accountPrivacyCopy>) {
     const rendered=getGDPRTranslation(locale), account=accountPrivacyCopy[locale];
     assert.ok(rendered.collectItems.includes(account.collected));
     assert.ok(rendered.basisItems.includes(account.purpose));
     assert.ok(rendered.retentionStorage.endsWith(account.storage+' '+draftPrivacyCopy[locale]));
-    assert.equal(rendered.lastUpdate,account.updated);
+    assert.equal(rendered.lastUpdate,chatPrivacyCopy(locale).updated);
   }
   // Remove only this explicitly authorised adapter before applying the pre-existing
   // whole-file guard to the unchanged underlying six legal documents.
-  current=current.replace("import {accountPrivacyCopy} from '../../src/account/privacy-copy';\n",'').replace("import {draftPrivacyCopy} from '../../src/account/draft-privacy-copy';\n",'');
+  current=current.replace("import {accountPrivacyCopy} from '../../src/account/privacy-copy';\n",'').replace("import {draftPrivacyCopy} from '../../src/account/draft-privacy-copy';\n",'').replace("import {chatPrivacyCopy} from '../../src/account/chat-privacy-copy';\n",'');
   current=current.replace('const accountDocuments = new Map<string, GDPRTranslation>();\n','');
-  const adapter="  const locale=routeLanguage(language)||'de',document=documents[locale],account=accountPrivacyCopy[locale];\n  if (!accountDocuments.has(locale)) accountDocuments.set(locale,{...document,collectItems:[...document.collectItems,account.collected],basisItems:[...document.basisItems,account.purpose],retentionStorage:document.retentionStorage+' '+account.storage+' '+draftPrivacyCopy[locale],lastUpdate:account.updated});\n  return accountDocuments.get(locale)!;";
+  const adapter="  const locale=routeLanguage(language)||'de',document=documents[locale],account=accountPrivacyCopy[locale];\n  if (!accountDocuments.has(locale)) accountDocuments.set(locale,{...document,collectItems:[...document.collectItems,account.collected],basisItems:[...document.basisItems,account.purpose],retentionStorage:document.retentionStorage+' '+account.storage+' '+draftPrivacyCopy[locale],lastUpdate:chatPrivacyCopy(locale).updated});\n  return accountDocuments.get(locale)!;";
   assert.ok(current.includes(adapter));
   current=current.replace(adapter,"  return documents[routeLanguage(language) || 'de'];");
   // Normalize only the subsequently authorized hours refactor: one exact import

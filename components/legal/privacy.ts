@@ -3,6 +3,7 @@ import type { GDPRTranslation } from './types';
 import { routeLanguage } from '../../src/routing/site-paths';
 import {accountPrivacyCopy} from '../../src/account/privacy-copy';
 import {draftPrivacyCopy} from '../../src/account/draft-privacy-copy';
+import {chatPrivacyCopy} from '../../src/account/chat-privacy-copy';
 
 // Editorial cleanup of the existing document; commercial conditions require owner review.
 const documents = {
@@ -293,6 +294,6 @@ const documents = {
 const accountDocuments = new Map<string, GDPRTranslation>();
 export function getGDPRTranslation(language: unknown): GDPRTranslation {
   const locale=routeLanguage(language)||'de',document=documents[locale],account=accountPrivacyCopy[locale];
-  if (!accountDocuments.has(locale)) accountDocuments.set(locale,{...document,collectItems:[...document.collectItems,account.collected],basisItems:[...document.basisItems,account.purpose],retentionStorage:document.retentionStorage+' '+account.storage+' '+draftPrivacyCopy[locale],lastUpdate:account.updated});
+  if (!accountDocuments.has(locale)) accountDocuments.set(locale,{...document,collectItems:[...document.collectItems,account.collected],basisItems:[...document.basisItems,account.purpose],retentionStorage:document.retentionStorage+' '+account.storage+' '+draftPrivacyCopy[locale],lastUpdate:chatPrivacyCopy(locale).updated});
   return accountDocuments.get(locale)!;
 }
