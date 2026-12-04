@@ -20,7 +20,7 @@ const AdminDashboard=lazy(()=>import('./AdminDashboard'));
 export const customerTabs=[['home','home','home'],['properties','properties','home'],['bookings','bookings','orders'],['account','account','user']] as const;
 export const adminTabs=[['today','today','home'],['orders','orders','orders'],['agenda','agenda','calendar'],['customers','customers','customers'],['cash','cash','cash'],['messages','messages','mail'],['settings','settings','settings']] as const;
 /** An explicit home tab replaces an inherited query instead of preserving it. */
-export function dashboardTabDestination(value:string,admin:boolean){return admin?`/admin${value==='today'?'':`?tab=${encodeURIComponent(value)}`}`:`/dashboard?tab=${encodeURIComponent(value)}`;}
+export function dashboardTabDestination(value:string,admin:boolean){return `${admin?'/admin':'/dashboard'}?tab=${encodeURIComponent(value)}`;}
 export function customerNavigationTabs(invoicesEnabled=false){return [customerTabs[0],customerTabs[2],...(invoicesEnabled?[['invoices','bookings','cash'] as const]:[]),customerTabs[1],customerTabs[3]];}
 export function dashboardTab(search:string,admin:boolean,invoicesEnabled=false,connectedMessages=false){const requested=new URLSearchParams(search).get('tab');if(admin&&connectedMessages&&requested==='contacts')return'contacts';if(!admin&&invoicesEnabled&&requested==='invoices')return'invoices';const tabs=admin?adminTabs:customerTabs;return tabs.find(item=>item[0]===requested)?.[0]||(admin?'today':'home');}
 /** The owner can also use a personal area without mixing in other customers. */

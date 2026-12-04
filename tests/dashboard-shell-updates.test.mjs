@@ -23,7 +23,7 @@ function render(tab='invoices',locale='de',admin=false){
  return renderToStaticMarkup(React.createElement(I18nProvider,{initialLanguage:locale},React.createElement(DashboardShell,{data:current,gateway,tab,admin,onNavigate(){},onSignOut:async()=>{},refresh:async()=>{},notify(){},guide,invoiceSection:{label:invoiceLabels[locale],content:React.createElement('p',null,'LOCAL INVOICE SLOT')}})));
 }
 
-test('customer home explicitly replaces the tab in every locale while administrator destinations retain their behavior',()=>{
+test('customer home and administrator Today replace the previous tab in every locale',()=>{
  for(const locale of locales){
   const prefix=locale==='de'?'':'/'+locale;
   for(const tab of ['bookings','invoices','properties','account']){
@@ -32,7 +32,16 @@ test('customer home explicitly replaces the tab in every locale while administra
    assert.equal(dashboardTab(new URL(actual,'https://krakenpfm.ch').search,false,true),'home');
   }
  }
- assert.equal(dashboardTabDestination('today',true),'/admin');
+ for(const locale of ['de','en','es','pt','it','fr']){
+  const prefix=locale==='de'?'':'/'+locale;
+  for(const tab of ['messages','orders','agenda','contacts']){
+   const destination=localizedNavigationUrl(dashboardTabDestination('today',true),`https://krakenpfm.ch${prefix}/admin?tab=${tab}`,locale);
+   const url=new URL(destination,'https://krakenpfm.ch');
+   assert.equal(url.pathname,`${prefix}/admin`);
+   assert.equal(url.searchParams.get('tab'),'today','Today must replace the previous admin tab');
+   assert.equal(dashboardTab(url.search,true,false,true),'today');
+  }
+ }
  assert.equal(dashboardTabDestination('cash',true),'/admin?tab=cash');
  assert.deepEqual(customerNavigationTabs(true).map(([id])=>id),['home','bookings','invoices','properties','account']);
  assert.deepEqual(customerNavigationTabs(false).map(([id])=>id),['home','bookings','properties','account']);
