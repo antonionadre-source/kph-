@@ -17,7 +17,7 @@ function fixture(initial=Date.parse('2026-12-03T10:00:00Z')){
   const store:ChatStore={
     get:async(name,id)=>get(name,id),
     conversations:async()=>entries(C.conversations).sort((x,y)=>y.updatedAt.localeCompare(x.updatedAt)),
-    messages:async(uid,before)=>entries(chatMessagesPath(uid)).filter(row=>before===undefined||row.sequence<before).sort((x,y)=>y.sequence-x.sequence).slice(0,51),
+    messages:async(uid,before)=>entries(chatMessagesPath(uid)).filter(row=>before===undefined||row.sequence<before).sort((x,y)=>y.sequence-x.sequence).slice(0,31),
     legacyMessages:async uid=>entries('kraken_dashboard_messages').filter(message=>{
       const booking=get('kraken_bookings',message.bookingId);return booking?.ownerUid===uid&&(booking.mode==='test'||booking.isTest===true||booking.dashboard?.isTest===true);
     }),
@@ -109,9 +109,51 @@ test('invalid legacy records fail migration visibly rather than disappearing',as
 
 test('message history uses cursor pagination without losing or duplicating messages',async()=>{
   const f=fixture();await f.service.load(a);
-  for(let index=0;index<55;index++){await f.service.send(a,`page-message-${index}`,{conversationId:a.uid,text:`Text ${index}`});f.advance(4000);}
-  const first=await f.service.load(a),second=await f.service.load(a,{before:first.nextBefore!});
-  assert.equal(first.messages.length,50);assert.equal(first.hasMore,true);assert.equal(second.messages.length,5);assert.equal(second.hasMore,false);assert.equal(new Set([...first.messages,...second.messages].map(row=>row.sequence)).size,55);
+  for(let index=0;index<200;index++){await f.service.send(a,`page-message-${index}`,{conversationId:a.uid,text:`Text ${index}`});f.advance(4000);}
+  const first=await f.service.load(a),seen=[...first.messages];assert.equal(first.messages.length,30);assert.equal(first.hasMore,true);
+  let page=first,pages=1;
+  while(page.hasMore){assert.ok(pages<8);page=await f.service.load(a,{before:page.nextBefore!});assert.ok(page.messages.length<=30);seen.push(...page.messages);pages++;}
+  assert.equal(pages,7);assert.equal(page.messages.length,20);assert.equal(seen.length,200);assert.equal(new Set(seen.map(row=>row.sequence)).size,200);
+  assert.deepEqual(seen.map(row=>row.sequence).sort((x,y)=>x-y),Array.from({length:200},(_,index)=>index+1));
+});
+
+test('reply IDs resolve only inside the authorized conversation and never trust a browser quote',async()=>{
+  const f=fixture();await f.service.load(a);await f.service.load(b);
+  const originalText='x'.repeat(239)+'😀 more source text';
+  const original=await f.service.send(a,'quote-source-a',{conversationId:a.uid,text:originalText});
+  await f.service.send(b,'quote-source-b-one',{conversationId:b.uid,text:'Private B first'});
+  const other=await f.service.send(b,'quote-source-b-two',{conversationId:b.uid,text:'Private B second'});
+  await assert.rejects(f.service.send(a,'cross-quote-key',{conversationId:a.uid,text:'Do not expose B',replyToMessageId:other.id}),{code:'NOT_FOUND'});
+  assert.equal(f.entries(chatMessagesPath(a.uid)).length,1);
+  await assert.rejects(f.service.send(a,'forged-quote-key',{conversationId:a.uid,text:'No',replyTo:{id:original.id,text:'forged',author:'admin'}}),{code:'INVALID_BODY'});
+  for(const replyToMessageId of['','../private',null,42])await assert.rejects(f.service.send(a,'bad-quote-id',{conversationId:a.uid,text:'No',replyToMessageId}),{code:'INVALID_CHAT_INPUT'});
+  const input={conversationId:a.uid,text:'Confirmed',replyToMessageId:original.id};
+  const replies=await Promise.all([f.service.send(owner,'same-quote-intent',input),f.service.send(owner,'same-quote-intent',input)]);
+  assert.deepEqual(replies[0],replies[1]);
+  assert.deepEqual(replies[0].replyTo,{id:original.id,text:'x'.repeat(239),author:'customer',channel:'Web'});
+  assert.equal(f.entries(chatMessagesPath(a.uid)).length,2);assert.equal(f.entries(C.email).filter(row=>row.conversationId===a.uid).length,2);
+  await assert.rejects(f.service.send(owner,'same-quote-intent',{...input,replyToMessageId:replies[0].id}),{code:'IDEMPOTENCY_MISMATCH'});
+  f.seed(chatMessagesPath(a.uid),original.id,{...original,text:'Changed later by a test fixture'});
+  const loaded=(await f.service.load(a)).messages.find(message=>message.id===replies[0].id)!;
+  assert.equal(loaded.replyTo?.text,'x'.repeat(239));
+  f.seed(chatMessagesPath(a.uid),'tampered-quote',{...original,id:'tampered-quote',ownerUid:b.uid});
+  await assert.rejects(f.service.send(owner,'tampered-source-key',{conversationId:a.uid,text:'No',replyToMessageId:'tampered-quote'}),{code:'NOT_FOUND'});
+});
+
+test('read timestamps are server observations of advancing cursors, never retry or stale read times',async()=>{
+  const f=fixture();await f.service.load(a);
+  const first=await f.service.send(owner,'timestamp-owner-first',{conversationId:a.uid,text:'First'});
+  assert.equal((await f.store.get(C.conversations,a.uid)).lastAuthor,'admin');
+  f.advance(1000);const read=await f.service.markRead(a,'timestamp-customer-read',{conversationId:a.uid,sequence:first.sequence});
+  assert.equal(read.customerReadAt,'2026-12-03T10:00:01.000Z');assert.equal(read.adminReadAt,undefined);
+  f.advance(5000);
+  assert.equal((await f.service.markRead(a,'timestamp-customer-same',{conversationId:a.uid,sequence:first.sequence})).customerReadAt,read.customerReadAt);
+  assert.equal((await f.service.markRead(a,'timestamp-customer-stale',{conversationId:a.uid,sequence:0})).customerReadAt,read.customerReadAt);
+  const second=await f.service.send(a,'timestamp-customer-second',{conversationId:a.uid,text:'Reply'});
+  assert.equal((await f.store.get(C.conversations,a.uid)).lastAuthor,'customer');
+  f.advance(1000);const ownerRead=await f.service.markRead(owner,'timestamp-owner-read',{conversationId:a.uid,sequence:second.sequence});
+  assert.equal(ownerRead.adminReadAt,'2026-12-03T10:00:07.000Z');assert.equal(ownerRead.customerReadAt,read.customerReadAt);
+  await assert.rejects(f.service.markRead(a,'timestamp-forged-read',{conversationId:a.uid,sequence:second.sequence,customerReadAt:'2000-01-01T00:00:00Z'}),{code:'INVALID_BODY'});
 });
 
 test('after-hours auto notice follows Zurich time and appears once per day; no system email job',async()=>{

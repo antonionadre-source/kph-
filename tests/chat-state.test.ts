@@ -13,6 +13,16 @@ test('equal-sequence replies preserve highest read cursors and cannot resurrect 
  const read=conversation({customerReadSequence:4,adminReadSequence:4,unreadCustomer:0,unreadAdmin:0});
  const stale=conversation();const [result]=mergeChatConversations([read],[stale]);assert.equal(result.customerReadSequence,4);assert.equal(result.adminReadSequence,4);assert.equal(result.unreadCustomer,0);assert.equal(result.unreadAdmin,0);
 });
+test('read timestamps stay bound to their highest cursor when HTTP and live snapshots race',()=>{
+ const current=conversation({customerReadSequence:4,customerReadAt:'2026-12-03T10:04:00Z',adminReadSequence:4,adminReadAt:'2026-12-03T10:05:00Z',unreadCustomer:0,unreadAdmin:0});
+ const stale=conversation({customerReadSequence:2,customerReadAt:'2026-12-03T11:00:00Z',adminReadSequence:3,adminReadAt:'2026-12-03T11:00:00Z'});
+ const [merged]=mergeChatConversations([current],[stale]);
+ assert.equal(merged.customerReadSequence,4);assert.equal(merged.customerReadAt,current.customerReadAt);assert.equal(merged.adminReadAt,current.adminReadAt);
+ const oldWithoutTimes=conversation({customerReadSequence:4,adminReadSequence:4});
+ assert.equal(mergeChatConversations([current],[oldWithoutTimes])[0].customerReadAt,current.customerReadAt);
+ const advance=conversation({customerReadSequence:4,adminReadSequence:4});
+ assert.equal(mergeChatConversations([stale],[advance])[0].customerReadAt,undefined,'An unknown new read time must not be borrowed from an older cursor');
+});
 test('late initial HTTP response cannot erase a newer realtime message',()=>{
  const realtime=[message(1),message(2),message(3),message(4)];const staleHttp=[message(1),message(2),message(3)];assert.deepEqual(mergeChatMessages(realtime,staleHttp).map(row=>row.sequence),[1,2,3,4]);
 });

@@ -9,9 +9,10 @@ import {useTranslation} from '../../../i18n';
 import {businessHoursLabel,BUSINESS_HOURS,isBusinessOpen} from '../../../src/config/business-hours.mjs';
 import {MessageCircle,Send,X,Check,CheckCheck,ChevronLeft,LoaderCircle,WifiOff,RefreshCw,Trash2,Home,Mail} from 'lucide-react';
 import './chat.css';
+import {ChatThread} from './ChatThread';
 
-type Pending={id:string;conversationId:string;text:string;bookingId?:string;locale:Locale;status:'sending'|'failed';createdAt:string};
-type Context={data:DashboardData;client:ChatClient;admin:boolean;conversations:ChatConversation[];messages:ChatMessage[];selected:string|null;bookingId:string;settings:ChatSettings;preferences:{emailNotifications:boolean};ready:boolean;error:string;online:boolean;opened:boolean;pending:Pending[];hasMore:boolean;trusted:boolean;unread:number;open:(conversationId?:string,bookingId?:string)=>void;close:()=>void;send:(text:string,bookingId?:string)=>Promise<boolean>;retry:(id:string)=>void;discard:(id:string)=>void;read:(sequence:number)=>void;earlier:()=>Promise<void>;refresh:()=>Promise<void>;setBooking:(id:string)=>void;saveSettings:(input:ChatSettings)=>Promise<void>;savePreferences:(enabled:boolean)=>Promise<void>;setTrusted:(value:boolean)=>void};
+type Pending={id:string;conversationId:string;text:string;bookingId?:string;locale:Locale;status:'sending'|'failed';createdAt:string;replyToMessageId?:string};
+type Context={data:DashboardData;client:ChatClient;admin:boolean;conversations:ChatConversation[];messages:ChatMessage[];selected:string|null;bookingId:string;settings:ChatSettings;preferences:{emailNotifications:boolean};ready:boolean;error:string;online:boolean;opened:boolean;pending:Pending[];hasMore:boolean;trusted:boolean;unread:number;open:(conversationId?:string,bookingId?:string)=>void;close:()=>void;send:(text:string,bookingId?:string,replyToMessageId?:string)=>Promise<boolean>;retry:(id:string)=>void;discard:(id:string)=>void;read:(sequence:number)=>void;earlier:()=>Promise<void>;refresh:()=>Promise<void>;setBooking:(id:string)=>void;saveSettings:(input:ChatSettings)=>Promise<void>;savePreferences:(enabled:boolean)=>Promise<void>;setTrusted:(value:boolean)=>void};
 const ChatContext=createContext<Context|null>(null);
 export const useKrakenChat=()=>useContext(ChatContext);
 const safeCache=(uid:string,admin:boolean)=>{try{return parseChatCache(localStorage.getItem(cachePrefix+uid),uid,admin);}catch{return null;}};
@@ -63,14 +64,14 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
     setPending(previous=>previous.map(row=>row.id===item.id?{...row,status:'sending'}:row));
     try{
       if(!navigator.onLine)throw new ChatClientError('NETWORK_ERROR');
-      const result=await client.send({conversationId:item.conversationId,text:item.text,...(item.bookingId?{bookingId:item.bookingId}:{}),locale:chatLocale(item.locale)},item.id);
+      const result=await client.send({conversationId:item.conversationId,text:item.text,...(item.bookingId?{bookingId:item.bookingId}:{}),locale:chatLocale(item.locale),...(item.replyToMessageId?{replyToMessageId:item.replyToMessageId}:{})},item.id);
       if(mounted.current){setPending(previous=>previous.filter(row=>row.id!==item.id));if(selection.current===item.conversationId){setMessages(previous=>{const same=messagesConversation.current===item.conversationId;messagesConversation.current=item.conversationId;return mergeMessages(same?previous:[],[result]);});setMessagesFor(item.conversationId);}setError('');}
       return true;
     }catch(cause){if(mounted.current){setPending(previous=>previous.map(row=>row.id===item.id?{...row,status:'failed'}:row));setError(cause instanceof ChatClientError?cause.code:'CHAT_UNAVAILABLE');}return false;}finally{sending.current.delete(item.id);}
   };
-  const send=async(text:string,booking?:string)=>{
+  const send=async(text:string,booking?:string,replyToMessageId?:string)=>{
     const value=text.trim();if(!selected||!value||value.length>2000)return false;
-    const item:Pending={id:crypto.randomUUID(),conversationId:selected,text:value,...(booking?{bookingId:booking}:{}),locale:chatLocale(language),status:'sending',createdAt:new Date().toISOString()};setPending(previous=>[...previous,item]);
+    const item:Pending={id:crypto.randomUUID(),conversationId:selected,text:value,...(booking?{bookingId:booking}:{}),locale:chatLocale(language),status:'sending',createdAt:new Date().toISOString(),...(replyToMessageId?{replyToMessageId}:{})};setPending(previous=>[...previous,item]);
     await dispatch(item);return true;
   };
   const read=(sequence:number)=>{
@@ -79,7 +80,7 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
     if((cursor||0)>=sequence)return;const id=selected;readAttempts.current.set(id,sequence);
     void client.read(id,sequence).then(result=>{if(mounted.current)setConversations(previous=>mergeConversations(previous,[result]));}).catch(()=>readAttempts.current.delete(id));
   };
-  const earlier=async()=>{if(!selected||!nextBefore)return;try{const target=selected,state=await client.load(target,nextBefore);if(mounted.current&&selection.current===target){setMessages(previous=>mergeMessages(state.messages,previous));setHasMore(state.hasMore);setNextBefore(state.nextBefore);}}catch{setError('OLDER_MESSAGES_UNAVAILABLE');}};
+  const earlier=async()=>{if(!selected||!nextBefore)return;const target=selected,ticket=requestVersion.current;try{const state=await client.load(target,nextBefore);if(mounted.current&&selection.current===target&&requestVersion.current===ticket){setMessages(previous=>mergeMessages(state.messages,previous));setHasMore(state.hasMore);setNextBefore(state.nextBefore);}}catch{if(mounted.current&&selection.current===target&&requestVersion.current===ticket)setError('OLDER_MESSAGES_UNAVAILABLE');}};
   const saveSettings=async(input:ChatSettings)=>{const value=await client.settings(input);if(mounted.current)setSettings(value);};
   const savePreferences=async(enabled:boolean)=>{const value=await client.preferences(enabled);if(mounted.current)setPreferences(value);};
   const unread=conversations.reduce((sum,row)=>sum+(admin?row.unreadAdmin:row.ownerUid===uid?row.unreadCustomer:0),0);
@@ -98,52 +99,11 @@ function CustomerChat(){
 function ChatDialog({id,onClose,restoreFocus,children}:{id:string;onClose:()=>void;restoreFocus?:()=>void;children:ReactNode}){
   const dialog=useRef<HTMLDialogElement>(null),closeRef=useRef(onClose);closeRef.current=onClose;
   useEffect(()=>{const element=dialog.current;if(!element)return;const previous=document.activeElement as HTMLElement|null;if(!element.open)element.showModal();return()=>{element.close();if(restoreFocus)restoreFocus();else previous?.focus();};},[]);
+  useEffect(()=>{const element=dialog.current;if(!element)return;const previousScroll=window.scrollY,previousLocation=window.location.href;document.body.classList.add('kraken-chat-dialog-open');const viewport=window.visualViewport,resize=()=>{element.style.setProperty('--kr-chat-viewport-height',`${Math.round(viewport?.height||innerHeight)}px`);element.style.setProperty('--kr-chat-viewport-top',`${Math.round(viewport?.offsetTop||0)}px`);};resize();viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);return()=>{viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);document.body.classList.remove('kraken-chat-dialog-open');if(window.location.href===previousLocation)requestAnimationFrame(()=>window.scrollTo({top:previousScroll,behavior:'instant'}));};},[]);
   return <dialog ref={dialog} id={id} className="kr-chat-dialog" aria-labelledby="kr-chat-title" onCancel={event=>{event.preventDefault();closeRef.current();}} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeRef.current();}}}>{children}</dialog>;
 }
 
-export function ChatThread({onClose,embedded=false}:{onClose?:()=>void;embedded?:boolean}){
-  const chat=useKrakenChat()!,{language:activeLanguage}=useTranslation(),language=chat.admin?(chatLocale(activeLanguage)==='de'?'de':'es'):chatLocale(activeLanguage),t=(key:Parameters<typeof chatText>[1],values?:Record<string,string|number>)=>chatText(language,key,values);
-  const [text,setText]=useState(''),[loadingEarlier,setLoadingEarlier]=useState(false),[clock,setClock]=useState(()=>new Date());
-  const list=useRef<HTMLDivElement>(null),end=useRef<HTMLDivElement>(null),input=useRef<HTMLTextAreaElement>(null),previousConversation=useRef(chat.selected),lastCount=useRef(0),nearBottom=useRef(true);
-  const conversation=chat.conversations.find(row=>row.id===chat.selected),cursor=chat.admin?conversation?.customerReadSequence:conversation?.adminReadSequence;
-  const bookings=chat.data.bookings.filter(row=>row.customerId===chat.selected),latestRead=[...chat.messages].reverse().find(row=>row.author===(chat.admin?'admin':'customer')&&row.sequence<=(cursor||0));
-  const lastSequence=chat.messages.at(-1)?.sequence||0;
-  const dateLabel=(value:string)=>new Intl.DateTimeFormat(language,{timeZone:BUSINESS_HOURS.timeZone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
-  const markVisible=()=>{const box=list.current,target=end.current;if(!box||!target||document.visibilityState!=='visible'||!document.hasFocus())return;const bounds=box.getBoundingClientRect(),tail=target.getBoundingClientRect();nearBottom.current=tail.bottom<=bounds.bottom+30;if(nearBottom.current&&bounds.width>0&&bounds.height>0&&tail.top>=Math.max(bounds.top,0)&&tail.bottom<=Math.min(bounds.bottom,window.innerHeight)&&bounds.right>0&&bounds.left<window.innerWidth)chat.read(lastSequence);};
-  useEffect(()=>{const timer=setInterval(()=>setClock(new Date()),60000);return()=>clearInterval(timer);},[]);
-  useEffect(()=>{if(previousConversation.current!==chat.selected){setText('');previousConversation.current=chat.selected;nearBottom.current=true;lastCount.current=0;}},[chat.selected]);
-  useEffect(()=>{
-    const first=lastCount.current===0,follow=nearBottom.current||first;lastCount.current=chat.messages.length;
-    // The parent opens a native dialog in its effect. Measure after it is visible.
-    const frame=requestAnimationFrame(()=>{
-      if(follow){const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;list.current?.scrollTo({top:list.current.scrollHeight,behavior:reduced||first?'instant':'smooth'});}
-      markVisible();
-    });return()=>cancelAnimationFrame(frame);
-  },[chat.messages.length,lastSequence,chat.pending.length,chat.selected]);
-  useEffect(()=>{const check=()=>markVisible();document.addEventListener('visibilitychange',check);window.addEventListener('focus',check);return()=>{document.removeEventListener('visibilitychange',check);window.removeEventListener('focus',check);};},[lastSequence,chat.selected,chat.online]);
-  const afterHours=!isBusinessOpen(clock),errorText=['TOO_MANY_REQUESTS','CHAT_RATE_LIMIT'].includes(chat.error)?t('rate'):chat.error==='OLDER_MESSAGES_UNAVAILABLE'?t('olderFailure'):t('unavailable');
-  async function send(event:React.FormEvent){event.preventDefault();const draft=text;if(!draft.trim()||draft.trim().length>2000)return;setText('');if(!await chat.send(draft,chat.bookingId||undefined))setText(draft);input.current?.focus();}
-  return <section className={'kr-chat-thread'+(embedded?' is-embedded':'')}>
-    <header className="kr-chat-header"><span className="kr-chat-brand"><MessageCircle size={23}/></span><div><h2 id="kr-chat-title">{chat.admin?conversation?.name||t('title'):t('title')}</h2><p>{chat.settings.responseTime&&<>{t('response',{time:chat.settings.responseTime})} · </>}{businessHoursLabel(language)}</p></div>{onClose&&<button type="button" className="kr-chat-icon" aria-label={t(chat.admin?'back':'close')} onClick={onClose}>{chat.admin?<ChevronLeft/>:<X/>}</button>}</header>
-    <p className="kr-chat-test">{t('test')}</p>
-    {!chat.online&&<p className="kr-chat-notice" role="status"><WifiOff size={18}/>{t('offline')}</p>}
-    {chat.error&&chat.online&&<div className="kr-chat-error" role="alert"><span>{errorText}</span><button type="button" onClick={()=>void chat.refresh().catch(()=>{})}>{t('retry')}</button></div>}
-    <div className="kr-chat-log" ref={list} onScroll={markVisible} role="log" aria-label={t('messages')} aria-live="polite" aria-relevant="additions text">
-      {chat.hasMore&&<button type="button" className="kr-chat-earlier" disabled={loadingEarlier} onClick={()=>{setLoadingEarlier(true);void chat.earlier().finally(()=>setLoadingEarlier(false));}}>{loadingEarlier?<LoaderCircle className="kr-chat-spin" size={17}/>:null}{t('earlier')}</button>}
-      {!chat.ready?<p role="status">{t('loading')}</p>:!chat.messages.length&&!chat.pending.length?<div className="kr-chat-empty"><MessageCircle size={36}/><p>{t('empty')}</p></div>:null}
-      {chat.messages.map(message=>{const own=message.author===(chat.admin?'admin':'customer'),booking=chat.data.bookings.find(row=>row.id===message.bookingId);return <article className={'kr-chat-message '+(own?'own':message.author==='system'?'system':'incoming')} key={message.id} data-message-id={message.id}><header><strong>{message.author==='system'?t('system'):message.author==='admin'?'Kraken':chat.admin?conversation?.name||t('customer'):t('you')}</strong><time dateTime={message.createdAt}>{dateLabel(message.createdAt)}</time></header>{message.bookingId&&<small className="kr-chat-reference">{t('booking')} · {booking?.reference||message.bookingId}</small>}<p>{message.text}</p><footer><span>{message.channel}</span>{own&&(latestRead?.id===message.id?<span><CheckCheck size={14}/>{t('read')}</span>:message.sequence>(cursor||0)?<span><Check size={14}/>{t('sent')}</span>:null)}</footer></article>;})}
-      {chat.pending.map(item=><article className="kr-chat-message own pending" key={item.id}><p>{item.text}</p><footer>{item.status==='sending'?<span><LoaderCircle className="kr-chat-spin" size={14}/>{t('pending')}</span>:<><button type="button" onClick={()=>chat.retry(item.id)}><RefreshCw size={15}/>{t('unsent')}</button><button type="button" className="kr-chat-icon" aria-label={t('discard')} onClick={()=>chat.discard(item.id)}><Trash2 size={16}/></button></>}</footer></article>)}
-      <div ref={end} className="kr-chat-end"/>
-    </div>
-    {!chat.admin&&afterHours&&<p className="kr-chat-after-hours">{t('afterHours',{time:BUSINESS_HOURS.opens})}</p>}
-    {chat.admin&&chat.settings.quickReplies.length>0&&<div className="kr-chat-quick" aria-label={t('quick')}>{chat.settings.quickReplies.map((reply,index)=><button key={index} type="button" onClick={()=>{setText(reply);input.current?.focus();}}>{reply}</button>)}</div>}
-    <form className="kr-chat-composer" onSubmit={event=>void send(event)}>
-      <label className="kr-chat-booking"><span>{t('booking')}</span><select value={chat.bookingId} onChange={event=>chat.setBooking(event.target.value)}><option value="">{t('general')}</option>{bookings.map(booking=><option value={booking.id} key={booking.id}>{booking.reference}</option>)}</select></label>
-      <label htmlFor="kr-chat-input">{t('message')}</label><div className="kr-chat-compose-row"><textarea ref={input} id="kr-chat-input" rows={2} maxLength={2000} value={text} onChange={event=>setText(event.target.value)} aria-describedby="kr-chat-caution"/><button className="kr-chat-send" type="submit" aria-label={t('send')} disabled={!chat.ready||!text.trim()||chat.pending.some(row=>row.status==='sending')}><Send size={21}/></button></div>
-      <p id="kr-chat-caution" className="kr-chat-caution">{t('caution')} <span>{text.length}/2000</span></p>
-    </form>
-  </section>;
-}
+export {ChatThread} from './ChatThread';
 
 export function ChatPreferences(){
   const chat=useKrakenChat(),{language}=useTranslation(),[busy,setBusy]=useState(false),[error,setError]=useState('');if(!chat||chat.admin)return null;
@@ -156,11 +116,4 @@ export function ChatSettings(){
   return <form className="card kr-chat-settings" onSubmit={event=>{event.preventDefault();if(busy)return;setBusy(true);setStatus('');void chat.saveSettings({responseTime:response.trim(),quickReplies:quick.split('\n').map(row=>row.trim()).filter(Boolean)}).then(()=>setStatus(chatText(locale,'saved'))).catch(()=>setStatus(chatText(locale,'unavailable'))).finally(()=>setBusy(false));}}><h2><MessageCircle/>{chatText(locale,'settings')}</h2><label>{chatText(locale,'responseLabel')}<input maxLength={80} value={response} onChange={event=>setResponse(event.target.value)}/></label><p>{chatText(locale,'responseHelp')}</p><label>{chatText(locale,'quick')}<textarea rows={5} maxLength={4000} value={quick} onChange={event=>setQuick(event.target.value)}/></label><p>{chatText(locale,'quickHelp')}</p><button className="button" disabled={busy||!chat.ready}>{busy?<LoaderCircle className="kr-chat-spin" size={18}/>:null}{chatText(locale,'save')}</button>{status&&<p role="status">{status}</p>}</form>;
 }
 
-export function AdminChatInbox(){
-  const chat=useKrakenChat(),{language}=useTranslation(),locale=chatLocale(language)==='de'?'de':'es',t=(key:Parameters<typeof chatText>[1])=>chatText(locale,key),[filter,setFilter]=useState<'all'|'unanswered'>('all'),[mobile,setMobile]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width:760px)').matches);
-  useEffect(()=>{const media=window.matchMedia('(max-width:760px)'),change=()=>setMobile(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change);},[]);if(!chat||!chat.admin)return null;
-  const rows=[...chat.conversations].filter(row=>filter==='all'||row.needsReply).sort((a,b)=>Number(b.unreadAdmin>0)-Number(a.unreadAdmin>0)||b.updatedAt.localeCompare(a.updatedAt));
-  const customer=chat.data.customers.find(row=>row.id===chat.selected),homes=chat.data.properties.filter(row=>row.ownerId===chat.selected),bookings=chat.data.bookings.filter(row=>row.customerId===chat.selected);
-  return <section className={'kr-chat-inbox'+(chat.selected&&chat.opened?' has-selection':'')} aria-label={t('messages')}><div className="kr-chat-inbox-list"><header><h2>{t('messages')} <ChatUnreadBadge/></h2><div className="kr-chat-filters" role="group" aria-label={t('messages')}>{(['all','unanswered'] as const).map(value=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>setFilter(value)}>{t(value)}</button>)}</div></header>{!chat.ready?<p role="status">{t('loading')}</p>:!rows.length?<p className="kr-chat-empty">{t('noConversations')}</p>:rows.map(row=><button type="button" key={row.id} className={'kr-chat-inbox-row'+(row.id===chat.selected?' active':'')} onClick={()=>chat.open(row.id)}><span className="kr-chat-avatar">{row.name.slice(0,1).toUpperCase()||'K'}</span><span><strong>{row.name}</strong><small>{row.lastText||t('ready')}</small><time dateTime={row.updatedAt}>{new Intl.DateTimeFormat(locale,{timeZone:BUSINESS_HOURS.timeZone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(row.updatedAt))}</time></span>{row.unreadAdmin>0&&<span className="kr-chat-badge">{row.unreadAdmin}</span>}</button>)}</div>
-    <div className="kr-chat-inbox-detail">{chat.selected&&chat.opened&&!mobile?<><ChatThread embedded onClose={chat.close}/><aside className="kr-chat-customer-rail"><h3>{t('customer')}</h3><strong>{customer?.name||chat.conversations.find(row=>row.id===chat.selected)?.name}</strong>{customer?.email&&<a href={'mailto:'+encodeURIComponent(customer.email)}><Mail size={16}/>{customer.email}</a>}{customer?.phone&&<p>{customer.phone}</p>}<h3>{t('bookings')}</h3>{bookings.map(booking=><button type="button" key={booking.id} className={chat.bookingId===booking.id?'active':''} onClick={()=>chat.setBooking(booking.id)}>{booking.reference}</button>)}<h3>{t('homes')}</h3>{homes.map(home=><div key={home.id}><Home size={17}/><strong>{home.name}</strong><p>{home.street} {home.number}<br/>{home.postalCode} {home.city}</p></div>)}</aside></>:<div className="kr-chat-empty"><MessageCircle size={40}/><p>{t('select')}</p></div>}</div>{mobile&&chat.selected&&chat.opened&&<ChatDialog id="kraken-owner-chat" onClose={chat.close}><ChatThread onClose={chat.close}/></ChatDialog>}</section>;
-}
+export {AdminChatInbox} from './AdminChatInbox';

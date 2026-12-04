@@ -38,7 +38,7 @@ export function createChatStore(db:Firestore,connectedTest?:ChatCloudTestServerC
   return {
     async get(name,id){return(await col(name).doc(id).get()).data()||null;},
     async conversations(){return(await col(CHAT_COLLECTIONS.conversations).orderBy('updatedAt','desc').limit(200).get()).docs.map(doc=>doc.data());},
-    async messages(uid,before){let q:any=col(chatMessagesPath(uid)).orderBy('sequence','desc');if(before!==undefined)q=q.where('sequence','<',before);return(await q.limit(51).get()).docs.map((doc:any)=>doc.data());},
+    async messages(uid,before){let q:any=col(chatMessagesPath(uid)).orderBy('sequence','desc');if(before!==undefined)q=q.where('sequence','<',before);return(await q.limit(31).get()).docs.map((doc:any)=>doc.data());},
     async legacyMessages(uid){
       const bookings=await all(col('kraken_bookings').where('ownerUid','==',uid).orderBy('__name__'));
       const rows:any[]=[];

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../Auth';
-import { auth } from '../../src/auth/firebase-client';
+import { auth,chatTestBrowserConfig } from '../../src/auth/firebase-client';
 import { useTranslation } from '../../i18n';
 import { LOCALE_LOCATION_EVENT } from '../../src/locale';
 import { createConnectedDashboardGateway } from '../../src/dashboard/connected';
@@ -23,6 +23,7 @@ import {readDashboardPreview,writeDashboardPreview} from '../../src/dashboard/pr
 import {loadInvoiceCache,setInvoiceCacheContext} from '../../src/invoicing/session-cache';
 import {createBookingInvoiceClient} from '../../src/invoicing/client';
 import {ConnectedChatTestBoundary} from './chat/ConnectedChatTestBoundary';
+import {personalOwnerMessagesEnabled} from './messages-shell-copy';
 
 export default function AccountDashboard({admin=false,onNavigate,onReady}:{admin?:boolean;onNavigate:(path:string)=>void;onReady?:(ready:boolean)=>void}){
   const {user,loading,logout}=useAuth(),{language}=useTranslation();
@@ -93,5 +94,10 @@ export default function AccountDashboard({admin=false,onNavigate,onReady}:{admin
   if(error||!data||!connected||denied)return <div className="kr-account"><main id="main" className="loading-screen"><Icon name={denied?'shield':'warning'} size={36}/><h1>{t(denied?'restricted':'loadError')}</h1>{denied&&<p>{t('forbidden')}</p>}<div className="auth-error-actions"><button className="button" type="button" onClick={()=>{setBusy(true);void refresh().catch(cause=>setError(cause instanceof GatewayError?cause.code:'DASHBOARD_UNAVAILABLE')).finally(()=>setBusy(false));}}>{t('retry')}</button><button className="button secondary" type="button" onClick={()=>onNavigate(denied?'/dashboard':'/login')}>{t(denied?'space':'access')}</button><button className="button secondary" type="button" onClick={()=>void signOut()}>{t('logout')}</button></div></main></div>;
   const guide=!admin&&onboardingPersistence?<KrakenOnboarding locale={accountLocale(language)} user={{uid,name:data.session.name}} readiness="ready" eligible={data.session.role==='customer'&&data.onboarding?.eligible===true} persistence={onboardingPersistence} steps={tourSteps} welcomeImage="/account-experience/kai-welcome-compact.webp" returnFocusRef={dashboardFocus} onPersistenceError={()=>{if(alive.current&&auth.currentUser?.uid===uid)notify(onboardingPreferenceNotice[accountLocale(language)]);}}/>:undefined;
   const invoiceSection=data.capabilities?.invoices===true?{label:invoiceAccountText(accountLocale(language),'invoices'),content:<div key={uid}><ConnectedInvoices data={data} gateway={connected} admin={admin} locale={accountLocale(language)} refreshDashboard={refresh}/></div>}:undefined;
-  return <div className="kr-account" lang={language}><ConnectedChatTestBoundary data={data} admin={admin} search={search}><DashboardShell data={data} gateway={connected} tab={dashboardTab(search,admin,Boolean(invoiceSection))} admin={admin} onNavigate={onNavigate} onSignOut={signOut} refresh={refresh} notify={notify} guide={guide} contentRef={dashboardFocus} invoiceSection={invoiceSection}/></ConnectedChatTestBoundary>{new URLSearchParams(search).get('profile')==='pending'&&<p className="info-note">{t('profilePending')}</p>}{notice&&<div className="toast" role="status"><Icon name="check"/>{notice}<button className="icon-button" type="button" aria-label={t('close')} onClick={()=>setNotice('')}><Icon name="close"/></button></div>}</div>;
+  const ownerMessagesEntry=personalOwnerMessagesEnabled(admin,data.session.role,Boolean(chatTestBrowserConfig));
+  const tab=dashboardTab(search,admin,Boolean(invoiceSection),Boolean(chatTestBrowserConfig));
+  const shell=<DashboardShell data={data} gateway={connected} tab={tab} admin={admin} ownerMessagesEntry={ownerMessagesEntry} onNavigate={onNavigate} onSignOut={signOut} refresh={refresh} notify={notify} guide={guide} contentRef={dashboardFocus} invoiceSection={invoiceSection}/>;
+  // A staff member's personal area keeps its private projection and offers the
+  // owner inbox explicitly. It never loads an invented conversation with itself.
+  return <div className="kr-account" lang={language}>{ownerMessagesEntry?shell:<ConnectedChatTestBoundary data={data} admin={admin} search={search}>{shell}</ConnectedChatTestBoundary>}{!(admin&&tab==='messages'&&chatTestBrowserConfig)&&new URLSearchParams(search).get('profile')==='pending'&&<p className="info-note">{t('profilePending')}</p>}{notice&&<div className="toast" role="status"><Icon name="check"/>{notice}<button className="icon-button" type="button" aria-label={t('close')} onClick={()=>setNotice('')}><Icon name="close"/></button></div>}</div>;
 }

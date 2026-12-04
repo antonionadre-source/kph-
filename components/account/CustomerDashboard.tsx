@@ -149,6 +149,16 @@ export default function CustomerDashboard({ data, gateway, tab, onTabChange, ref
         setDialog({ kind: 'wizard', seed: { propertyId: chosen?.id, service: chosen?.favoriteService } });
     }
     function openBooking(booking: Booking) { setDialog({ kind: 'booking', id: booking.id, fallback: booking }); }
+    useEffect(() => {
+        const openFromChat = (event: Event) => {
+            const id = (event as CustomEvent<{bookingId?:unknown}>).detail?.bookingId;
+            if (typeof id !== 'string') return;
+            const booking = data.bookings.find(row => row.id === id && row.customerId === data.session.uid);
+            if (booking) openBooking(booking);
+        };
+        window.addEventListener('kraken-chat-open-booking', openFromChat);
+        return () => window.removeEventListener('kraken-chat-open-booking', openFromChat);
+    }, [data.bookings, data.session.uid]);
     async function archiveProperty() {
         if (dialog?.kind !== 'archive' || archiveBusy)
             return;

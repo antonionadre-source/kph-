@@ -28,6 +28,21 @@ test('malformed realtime documents cannot crash or spoof the inbox',()=>{
  for(const override of [{name:undefined},{unreadAdmin:-1},{id:'other'},{updatedAt:'invalid'},{isTest:false},{lastSequence:NaN}])assert.equal(validChatConversation({...valid,...override}),false);
  for(const override of [{author:'owner'},{ownerUid:'other'},{sequence:0},{createdAt:'invalid'},{channel:'HTML'},{text:null}])assert.equal(validChatMessage({...fixtureMessage,...override}),false);
 });
+test('optional Direct metadata preserves older records and rejects forged quote or read metadata',()=>{
+ const conversation={id:'chat-client-a',ownerUid:'chat-client-a',name:'Anna TEST',locale:'de',lastText:'Hello',updatedAt:'2026-12-03T10:00:00Z',lastSequence:1,customerReadSequence:0,adminReadSequence:0,unreadCustomer:0,unreadAdmin:1,needsReply:true,isTest:true};
+ assert.equal(validChatConversation({...conversation,lastAuthor:'admin',customerReadAt:'2026-12-03T10:00:01Z'}),true);
+ for(const change of[{lastAuthor:'owner'},{customerReadAt:'invalid'},{adminReadAt:42}])assert.equal(validChatConversation({...conversation,...change}),false);
+ const replyTo={id:'message-0',text:'Quoted text',author:'admin',channel:'E-Mail'};
+ assert.equal(validChatMessage({...fixtureMessage,replyTo}),true);
+ for(const change of[{id:'../private'},{text:'x'.repeat(241)},{author:'owner'},{channel:'SMS'},{email:'untrusted@example.test'}])assert.equal(validChatMessage({...fixtureMessage,replyTo:{...replyTo,...change}}),false);
+});
+test('a malformed read acknowledgement cannot inject invalid timestamps into the visible conversation',async()=>{
+ const fixture={id:'chat-client-a',ownerUid:'chat-client-a',name:'Anna TEST',locale:'de',lastText:'Hello',updatedAt:'2026-12-03T10:00:00Z',lastSequence:1,customerReadSequence:1,adminReadSequence:0,unreadCustomer:0,unreadAdmin:1,needsReply:true,isTest:true};
+ for(const change of[{customerReadAt:'not-a-date'},{id:'other-account',ownerUid:'other-account'}]){
+  const client=createChatClient({...options(),fetcher:async url=>Response.json(String(url).endsWith('/config')?{}:{data:{...fixture,...change}})});
+  await assert.rejects(client.read(fixture.id,1),(error:ChatClientError)=>error.code==='INVALID_SERVER_DATA');
+ }
+});
 test('account switch during token resolution rejects before any request',async()=>{
  let current='chat-client-a',requests=0;
  const client=createChatClient({...options(),identity:()=>({uid:current,getIdToken:async()=>{current='chat-client-b';return'local-test-token';}}),fetcher:async()=>{requests++;return Response.json({data:{}});}});

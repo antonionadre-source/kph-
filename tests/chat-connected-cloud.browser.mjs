@@ -94,7 +94,7 @@ async function api(browser,identity,suffix,method='GET',body){
   return browser.evaluate(`(async()=>{${method==='GET'?'':"await fetch('/api/booking/config',{credentials:'same-origin',cache:'no-store',redirect:'error'});"}const response=await fetch(${JSON.stringify('/api/kraken-dashboard/chat'+suffix)},${JSON.stringify(request)});return{status:response.status,body:await response.json()};})()`);
 }
 const messageRequestCounters=new WeakMap();
-const approvedJsonKeys=new Set(['conversationId','text','bookingId','locale','language','channel','author','ownerUid','uid','id','clientMessageId','isTest','idempotencyKey','body','query','authorization']);
+const approvedJsonKeys=new Set(['conversationId','text','bookingId','replyToMessageId','locale','language','channel','author','ownerUid','uid','id','clientMessageId','isTest','idempotencyKey','body','query','authorization']);
 const approvedErrorCodes=new Set(['INVALID_CHAT_INPUT','INVALID_CHAT_TEXT','INVALID_LOCALE','INVALID_IDEMPOTENCY_KEY','INVALID_CHAT_QUERY','JSON_REQUIRED','CSRF_REQUIRED','BODY_TOO_LARGE','CHAT_RATE_LIMIT','CHAT_HISTORY_PENDING','SESSION_REQUIRED','EMAIL_VERIFICATION_REQUIRED','CHAT_TEST_ONLY','CHAT_UNAVAILABLE','NOT_FOUND','FORBIDDEN','METHOD_NOT_ALLOWED','INVALID_REQUEST','CHAT_TEST_ACCOUNT_FORBIDDEN','UNAUTHORIZED']);
 const approvedStatuses=new Set([200,400,401,403,404,409,413,415,429,500,502,503,504]);
 const safeKeys=value=>[...new Set(Object.keys(value&&typeof value==='object'&&!Array.isArray(value)?value:{}).map(key=>approvedJsonKeys.has(key)?key:'OTHER'))].sort();
@@ -223,17 +223,20 @@ async function run(){
     const ownerRow="[...document.querySelectorAll('.kr-chat-inbox-row')].find(row=>row.querySelector('strong')?.textContent?.trim()==='Kraken TEST Customer')";
     progress('owner-inbox-row');
     await owner.waitFor(`Boolean(${ownerRow})`,30000);
-    const unreadBefore=await owner.evaluate(`Number((${ownerRow})?.querySelector('.kr-chat-badge')?.textContent?.replace(/[^0-9]/g,''))||0`);
+    const unreadBefore=await owner.evaluate(`Number((${ownerRow})?.querySelector('.kr-chat-unread-dot')?.getAttribute('aria-label')?.replace(/[^0-9]/g,''))||0`);
     const customerInputStarted=Date.now();let customerSendStarted;
     progress('customer-send');await sendConnectedChat(customer,question,{expectedConversationId:customerIdentity.uid,onDispatch:stamp=>{customerSendStarted=stamp;}});
     progress('owner-unread-roundtrip');
-    await owner.waitFor(`(()=>{const row=${ownerRow};return Number(row?.querySelector('.kr-chat-badge')?.textContent?.replace(/[^0-9]/g,''))>${unreadBefore};})()`,30000);
+    await owner.waitFor(`(()=>{const row=${ownerRow};return Number(row?.querySelector('.kr-chat-unread-dot')?.getAttribute('aria-label')?.replace(/[^0-9]/g,''))>${unreadBefore};})()`,30000);
     const customerToOwnerMs=Date.now()-customerSendStarted,customerInputToOwnerMs=Date.now()-customerInputStarted;
     report.tests.push('Owner Firestore inbox unread badge on the TEST customer row');
     progress('owner-open-thread');await owner.evaluate(`(${ownerRow}).click();true`);
     progress('owner-receives-question');
     await owner.waitFor(`Boolean(document.querySelector('.kr-chat-log')?.innerText.includes(${JSON.stringify(question)}))`,30000);
     report.tests.push('Customer Web message arrives in owner Firestore subscription');
+    // The real server must retain the source message identity, not a client-supplied quote.
+    await owner.evaluate(`(()=>{const row=[...document.querySelectorAll('.kr-chat-message')].find(article=>article.querySelector('p')?.textContent===${JSON.stringify(question)});row.querySelector('button[aria-label="Responder"]').click();return true;})()`);
+    await owner.waitFor('Boolean(document.querySelector(".kr-chat-reply-preview"))');
     progress('customer-close-chat');
     await customer.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await customer.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -251,8 +254,12 @@ async function run(){
     progress('customer-read-acknowledgement');
     await customer.waitFor('!document.querySelector(".kr-chat-launcher .kr-chat-badge")',30000);
     progress('owner-read-receipt');
-    await owner.waitFor(`(()=>{const message=[...document.querySelectorAll('.kr-chat-message.own')].find(article=>article.querySelector('p')?.textContent?.includes(${JSON.stringify(reply)}));return Boolean(message?.querySelector('footer')?.textContent?.includes('Leído'));})()`,30000);
+    await owner.waitFor(`(()=>{const message=[...document.querySelectorAll('.kr-chat-message.own')].find(article=>article.querySelector('p')?.textContent?.includes(${JSON.stringify(reply)}));return Boolean(message?.querySelector('footer')?.textContent?.includes('Visto'));})()`,30000);
     report.tests.push('Owner reply, unread badge and visible read acknowledgement');
+    const quotedState=await api(owner,ownerIdentity,'?conversationId='+encodeURIComponent(customerIdentity.uid));
+    const actualReply=quotedState.body?.data?.messages?.find(row=>row.text===reply);
+    assert.equal(actualReply?.replyTo?.text,question);assert.equal(actualReply?.replyTo?.author,'customer');
+    report.tests.push('Quoted reply references the customer message in the actual TEST server');
     progress('cross-account-denial');const forbidden=await api(customer,customerIdentity,'?conversationId=connected-test-other-account');assert.equal(forbidden.status,404);
     report.tests.push('Another conversation is denied by the actual server');
     progress('responsive-checks');await customer.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});

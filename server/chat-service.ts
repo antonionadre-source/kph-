@@ -9,6 +9,7 @@ export interface ChatMessage {
   id:string;conversationId:string;ownerUid:string;author:'admin'|'customer'|'system';
   text:string;bookingId:string|null;createdAt:string;sequence:number;channel:'Web'|'E-Mail';locale:string;isTest:true;
   customerMessageCount:number;adminMessageCount:number;legacyMessageId?:string;
+  replyTo?:{id:string;text:string;author:'admin'|'customer'|'system';channel:'Web'|'E-Mail'};
 }
 export interface ChatConversation {
   id:string;ownerUid:string;name:string;locale:string;lastText:string;updatedAt:string;
@@ -16,6 +17,7 @@ export interface ChatConversation {
   unreadCustomer:number;unreadAdmin:number;needsReply:boolean;isTest:true;emailNotifications:boolean;
   customerMessageCount:number;adminMessageCount:number;customerReadAdminCount:number;adminReadCustomerCount:number;
   historyImported:boolean;lastAfterHoursDate?:string;
+  lastAuthor?:'admin'|'customer'|'system';adminReadAt?:string;customerReadAt?:string;
 }
 export interface ChatSettings {responseTime:string;quickReplies:string[]}
 const validId=/^[A-Za-z0-9_-]{1,128}$/;
@@ -51,7 +53,7 @@ export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;m
     const customerMessageCount=conversation.customerMessageCount+(input.author==='customer'?1:0);
     const adminMessageCount=conversation.adminMessageCount+(input.author!=='customer'?1:0);
     const message:ChatMessage={...input,id:sequenceId(sequence),sequence,conversationId:conversation.id,ownerUid:conversation.ownerUid,customerMessageCount,adminMessageCount};
-    const next:ChatConversation={...conversation,lastSequence:sequence,lastText:input.text.slice(0,200),updatedAt:input.createdAt,customerMessageCount,adminMessageCount,
+    const next:ChatConversation={...conversation,lastSequence:sequence,lastText:input.text.slice(0,200),lastAuthor:input.author,updatedAt:input.createdAt,customerMessageCount,adminMessageCount,
       unreadCustomer:adminMessageCount-conversation.customerReadAdminCount,unreadAdmin:customerMessageCount-conversation.adminReadCustomerCount,
       needsReply:input.author==='customer'?true:input.author==='admin'?false:conversation.needsReply};
     tx.create(chatMessagesPath(conversation.id),message.id,message);tx.set(C.conversations,conversation.id,next);
@@ -103,28 +105,39 @@ export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;m
       const conversations:ChatConversation[]=actor.admin?await store.conversations():[own(await store.get(C.conversations,actor.uid),actor)];
       if(selected)own(await store.get(C.conversations,selected),actor);
       const messages:ChatMessage[]=selected?await store.messages(selected,before):[];
-      const hasMore=messages.length>50;const page=messages.slice(0,50).sort((a,b)=>a.sequence-b.sequence);
+      const hasMore=messages.length>30;const page=messages.slice(0,30).sort((a,b)=>a.sequence-b.sequence);
       const settings:ChatSettings={...defaults,...await store.get(C.settings,'global')};
       const ownRow=!actor.admin?conversations[0]:null;
       return{conversations,messages:page,settings,preferences:{emailNotifications:ownRow?.emailNotifications??true},hasMore,nextBefore:hasMore?page[0]?.sequence||null:null};
     },
     async send(actor:DashboardActor,key:string,input:any,options:{channel?:'Web'|'E-Mail'}={}){
-      requireActor(actor);only(input,['conversationId','text','bookingId','locale']);
+      requireActor(actor);only(input,['conversationId','text','bookingId','locale','replyToMessageId']);
       const messageText=inputText(input.text);const conversationId=input.conversationId;
       if(typeof conversationId!=='string'||!validId.test(conversationId)||input.bookingId!==undefined&&input.bookingId!==null&&(typeof input.bookingId!=='string'||!validId.test(input.bookingId)))throw new DashboardError('INVALID_CHAT_INPUT');
       if(input.locale!==undefined&&!locales.includes(input.locale))throw new DashboardError('INVALID_LOCALE');
+      if(input.replyToMessageId!==undefined&&(typeof input.replyToMessageId!=='string'||!validId.test(input.replyToMessageId)))throw new DashboardError('INVALID_CHAT_INPUT');
       if(!actor.admin&&conversationId!==actor.uid)throw new DashboardError('NOT_FOUND',404);
       if(!actor.admin)await ensureCustomer(actor);
-      const payload={conversationId,text:messageText,bookingId:input.bookingId||null,locale:language(input.locale||actor.locale),channel:options.channel||'Web'};
+      // Omitting the optional field preserves fingerprints for older plain-text
+      // intents, including a retry that crosses this TEST deployment.
+      const payload={conversationId,text:messageText,bookingId:input.bookingId||null,locale:language(input.locale||actor.locale),channel:options.channel||'Web',...(input.replyToMessageId?{replyToMessageId:input.replyToMessageId}:{})};
       const result=await store.transact(actor.uid,'chat-send',key,payload,async tx=>{
         const conversation=own(await tx.get(C.conversations,conversationId),actor);
         if(!conversation.historyImported)throw new DashboardError('CHAT_HISTORY_PENDING',409);
         if(payload.bookingId){const booking=await tx.get('kraken_bookings',payload.bookingId);if(!booking||booking.ownerUid!==conversation.ownerUid||!(booking.mode==='test'||booking.isTest===true||booking.dashboard?.isTest===true))throw new DashboardError('NOT_FOUND',404);}
+        let replyTo:ChatMessage['replyTo'];
+        if(payload.replyToMessageId){
+          // The browser supplies an ID, never trusted quote text or author. Read
+          // only inside this authorized conversation and bind its immutable copy.
+          const source=await tx.get(chatMessagesPath(conversation.id),payload.replyToMessageId);
+          if(!source||source.id!==payload.replyToMessageId||source.conversationId!==conversation.id||source.ownerUid!==conversation.ownerUid||source.isTest!==true||!Number.isSafeInteger(source.sequence)||source.sequence<1||source.sequence>conversation.lastSequence||!['admin','customer','system'].includes(source.author)||!['Web','E-Mail'].includes(source.channel)||typeof source.text!=='string')throw new DashboardError('NOT_FOUND',404);
+          replyTo={id:source.id,text:source.text.slice(0,240).replace(/[\uD800-\uDBFF]$/,''),author:source.author,channel:source.channel};
+        }
         const stamp=clock(),rateId=canonicalHash(actor.uid),rate=await tx.get(C.rates,rateId);
         const times:number[]=(Array.isArray(rate?.times)?rate.times:[]).filter((at:any)=>Number.isFinite(at)&&at>stamp-60000);
         if(times.length>=20)throw new DashboardError('CHAT_RATE_LIMIT',429);
         tx.set(C.rates,rateId,{ownerUid:actor.uid,times:[...times,stamp],isTest:true});
-        const result=append(tx,{...conversation,...(!actor.admin?{locale:payload.locale}:{} )},{text:payload.text,bookingId:payload.bookingId,author:actor.admin?'admin':'customer',createdAt:now(),channel:payload.channel,locale:actor.admin?conversation.locale:payload.locale,isTest:true});
+        const result=append(tx,{...conversation,...(!actor.admin?{locale:payload.locale}:{} )},{text:payload.text,bookingId:payload.bookingId,author:actor.admin?'admin':'customer',createdAt:now(),channel:payload.channel,locale:actor.admin?conversation.locale:payload.locale,isTest:true,...(replyTo?{replyTo}:{})});
         const job=notificationJobForMessage(result.message);
         if(job)tx.create(C.email,job.id,job);
         audit(tx,actor,key,'message_sent',{conversationId,messageId:result.message.id,channel:payload.channel});
@@ -147,8 +160,8 @@ export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;m
         const message=sequence?await tx.get(chatMessagesPath(conversation.id),sequenceId(sequence)):null;
         if(sequence&&!message)throw new DashboardError('INVALID_READ_SEQUENCE');
         const next={...conversation};
-        if(actor.admin){next.adminReadSequence=Math.max(next.adminReadSequence,sequence);next.adminReadCustomerCount=Math.max(next.adminReadCustomerCount,message?.customerMessageCount||0);next.unreadAdmin=next.customerMessageCount-next.adminReadCustomerCount;}
-        else{next.customerReadSequence=Math.max(next.customerReadSequence,sequence);next.customerReadAdminCount=Math.max(next.customerReadAdminCount,message?.adminMessageCount||0);next.unreadCustomer=next.adminMessageCount-next.customerReadAdminCount;}
+        if(actor.admin){if(sequence>next.adminReadSequence)next.adminReadAt=now();next.adminReadSequence=Math.max(next.adminReadSequence,sequence);next.adminReadCustomerCount=Math.max(next.adminReadCustomerCount,message?.customerMessageCount||0);next.unreadAdmin=next.customerMessageCount-next.adminReadCustomerCount;}
+        else{if(sequence>next.customerReadSequence)next.customerReadAt=now();next.customerReadSequence=Math.max(next.customerReadSequence,sequence);next.customerReadAdminCount=Math.max(next.customerReadAdminCount,message?.adminMessageCount||0);next.unreadCustomer=next.adminMessageCount-next.customerReadAdminCount;}
         tx.set(C.conversations,next.id,next);audit(tx,actor,key,'messages_read',{conversationId:next.id,sequence});return next;
       })).data as ChatConversation;
     },

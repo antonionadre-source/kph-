@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { AdminAction, Booking, Customer, Locale, PageProps, ThreadMessage } from '../../src/dashboard/types';
 import { effectiveTotal, refundableCents, ledgerSummary, GatewayError, TERMS_VERSION } from '../../src/dashboard/domain';
 import { Badge, Empty, ErrorText, FormField, Icon, Modal, Money } from './ui';
@@ -8,6 +8,7 @@ import { adminCopy, adminLanguage, adminServices, ADMIN_LOCALE_NAMES as LOCALE_N
 import ContactEnquiries from './ContactEnquiries';
 import {AdminChatInbox,ChatEntry,ChatSettings,ChatUnreadBadge,useKrakenChat} from './chat/ChatProvider';
 import {chatText} from '../../src/chat/copy';
+import {adminMessagesBooking,messagesShellText} from './messages-shell-copy';
 
 type Filter = 'all' | 'requested' | 'payment' | 'refund' | 'mail';
 type DialogAction = 'confirm' | 'propose_date' | 'cancel' | 'start' | 'complete' | 'request_refund' | 'retry_message';
@@ -46,7 +47,7 @@ export default function AdminDashboard(props: PageProps) {
   const locale = adminLanguage(language), t = adminCopy(locale), SERVICE_LABELS = adminServices(t);
   const dateLabel = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat(locale, {timeZone:"Europe/Zurich",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(value)) : t("Por confirmar");
   const DELIVERY_NAMES: Record<string, string> = { draft: t("Borrador"), queued: t("En cola"), sent: t("Aceptado por el proveedor"), delivered: t("Entregado"), bounced: t("Rechazado por el proveedor"), unknown: t("Estado de envío por verificar"), failed: t("Incidencia de envío"), demo: t("Ejemplo TEST") };
-  const TITLES: Record<string, string> = { today: t("Tu jornada de trabajo."), orders: t("Tus encargos, en orden."), agenda: t("Agenda de servicios"), customers: t("Tus clientes"), cash: t("Caja"), messages: t("Mensajes"), settings: t("Ajustes del servicio") };
+  const TITLES: Record<string, string> = { today: t("Tu jornada de trabajo."), orders: t("Tus encargos, en orden."), agenda: t("Agenda de servicios"), customers: t("Tus clientes"), cash: t("Caja"), messages: t("Mensajes"), contacts:messagesShellText(language,'contacts'), settings: t("Ajustes del servicio") };
   const { data, gateway, tab, onTabChange, refresh, notify } = props;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -73,6 +74,15 @@ export default function AdminDashboard(props: PageProps) {
   const canRetryMessages = canWriteMessages && data.capabilities?.emailReplies === true;
   const canRefund = data.capabilities?.refunds === true;
   const selectedMessages = selected ? data.messages.filter(m => m.bookingId === selected.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
+  useEffect(()=>{
+    const openBooking=(event:Event)=>{
+      const booking=adminMessagesBooking(data,(event as CustomEvent)?.detail?.bookingId);
+      if(!booking)return;
+      setSelectedId(booking.id);setError('');setMessageText('');onTabChange('orders');
+    };
+    window.addEventListener('kraken-chat-open-booking',openBooking);
+    return()=>window.removeEventListener('kraken-chat-open-booking',openBooking);
+  },[data.session.role,data.bookings,onTabChange]);
 
   const matches = (booking: Booking) => {
     const search = `${booking.reference} ${customerName(props, booking, t)} ${booking.propertySnapshot.city} ${SERVICE_LABELS[booking.service]}`.toLowerCase();
@@ -146,6 +156,7 @@ export default function AdminDashboard(props: PageProps) {
   ];
   const auditLabels: Record<string, string> = { requested: t('Solicitud recibida'), confirm: t('Revisar y confirmar'), propose_date: t('Proponer otra fecha'), cancel: t('Cancelación registrada'), start: t('Servicio iniciado'), complete: t('Servicio finalizado'), request_refund: t('Devolución solicitada'), retry_message: t('Reenvío solicitado'), accept_proposal: t('Propuesta aceptada por el cliente'), message: t('Mensaje registrado'), checkout_requested: t('Preparación de pago solicitada') };
 
+  if(chat&&tab==='messages')return <div className="admin-page admin-page-messages"><AdminChatInbox/></div>;
   return <div className="admin-page">
     <header className="admin-page-heading">
       <div><p className="eyebrow">{t("KRAKEN · TU ESPACIO DE TRABAJO")}</p><h1>{TITLES[tab] || TITLES.today}</h1></div>
@@ -205,7 +216,8 @@ export default function AdminDashboard(props: PageProps) {
           <p className="muted">{t("Los importes netos son cobros menos devoluciones; no incluyen costes ni representan beneficio.")}</p>
         </section> : <ErrorText error={t("Hay un registro financiero incoherente. Actualiza y revisa antes de mostrar la caja.")}/>)}
 
-        {tab === 'messages' && <>{chat&&<AdminChatInbox/>}{data.session.role === 'admin' && <ContactEnquiries enquiries={data.contactEnquiries || []} locale={locale}/>}{chat?null:<section aria-labelledby="messages-heading">
+        {tab === 'contacts'&&data.session.role==='admin'&&<ContactEnquiries enquiries={data.contactEnquiries||[]} locale={locale}/>}
+        {tab === 'messages' && <>{data.session.role === 'admin' && <ContactEnquiries enquiries={data.contactEnquiries || []} locale={locale}/>}<section aria-labelledby="messages-heading">
           <div className="section-heading"><h2 id="messages-heading">{t("Cada conversación, con su encargo")}</h2><span className="muted">{failedMessages.length}{' '}{t("incidencias")}</span></div>
           <div className="stack">{data.bookings.filter(booking => data.messages.some(message => message.bookingId === booking.id)).map(booking => {
             const messages = data.messages.filter(message => message.bookingId === booking.id);
@@ -213,7 +225,7 @@ export default function AdminDashboard(props: PageProps) {
             return <button className={`card admin-thread-card ${selected?.id === booking.id ? 'selected' : ''}`} key={booking.id} onClick={() => selectBooking(booking)}><span className="icon-tile"><Icon name="mail"/></span><span><strong>{booking.reference} · {customerName(props, booking, t)}</strong><small>{last.text}</small><small>{LOCALE_NAMES[booking.locale]} · {dateLabel(last.createdAt)}</small></span><span className={`badge ${messages.some(m => m.delivery === 'failed') ? 'danger' : 'neutral'}`}>{messages.some(m => m.delivery === 'failed') ? t("Revisar envío") : `${messages.length} ${t('mensajes')}`}</span></button>;
           })}</div>
           {!data.messages.length && <Empty title={t("No hay mensajes todavía")} text={t("Abre un encargo para empezar una conversación vinculada a su referencia.")}/>}
-        </section>}</>}
+        </section></>}
 
         {tab === 'settings' && <section aria-labelledby="settings-heading" className="stack">
           <ChatSettings/><div className="section-heading"><h2 id="settings-heading">{t("Tu operativa, sin sorpresas")}</h2></div>
