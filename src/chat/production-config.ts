@@ -1,5 +1,5 @@
 import type {FirebaseOptions} from 'firebase/app';
-import {KRAKEN_PRODUCTION_FIREBASE_PROJECT,ChatTestConfigurationError,type ChatCloudTestBrowserConfig,type ChatTestCapability,matchingChatTestCapability} from './test-config';
+import {KRAKEN_PRODUCTION_FIREBASE_PROJECT,ChatTestConfigurationError,type ChatCloudTestBrowserConfig,type ChatTestCapability,matchingChatTestCapability} from './test-config.ts';
 
 export {KRAKEN_PRODUCTION_FIREBASE_PROJECT};
 export const KRAKEN_PRODUCTION_CHAT_DATABASE='ai-studio-c3c196d8-4523-4697-b51a-e29a8cc2483a';
