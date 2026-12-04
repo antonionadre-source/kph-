@@ -19,6 +19,8 @@ export default {
     "owner": "Verwaltung",
     "loading": "Ihr Bereich wird geladen…",
     "loadError": "Ihr Bereich konnte nicht geöffnet werden.",
+    "dataTemporarilyUnavailable": "Ihr Bereich ist vorübergehend nicht verfügbar.",
+    "dataTemporarilyUnavailableBody": "Ihre Daten können momentan nicht geladen werden. Bitte versuchen Sie es später erneut.",
     "retry": "Erneut versuchen",
     "access": "Anmelden",
     "restricted": "Zugang beschränkt",

@@ -19,6 +19,8 @@ export default {
     "owner": "Administration",
     "loading": "Loading your space…",
     "loadError": "Your space could not be opened.",
+    "dataTemporarilyUnavailable": "Your space is temporarily unavailable.",
+    "dataTemporarilyUnavailableBody": "Your data cannot be loaded right now. Please try again later.",
     "retry": "Try again",
     "access": "Sign in",
     "restricted": "Access restricted",

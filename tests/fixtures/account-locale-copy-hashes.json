@@ -1,10 +1,10 @@
 {
   "de": {
-    "sha256": "65e3560fdb84e9428a1d026661cf12853fae16ff8c076b49baa1bf390ec745a4",
+    "sha256": "914cac17f8ba6cd1aa7ffee8684d8082f249548aaedd2861da95b1dbd917674b",
     "namespaces": {
       "account": {
-        "sha256": "8635dced560f2dd85082f3445f6b397d79671519e6c3064bd645686c770cb96c",
-        "keys": 73
+        "sha256": "ff1265fa40fba0bc14fe8094db6a234c9b7a821b7cabff18ba34dcbc5774a6dc",
+        "keys": 75
       },
       "customer": {
         "sha256": "c97217876e2bba9df709182027aa6c57ad47d650c9a9ba9895de8e04746fb79d",
@@ -53,11 +53,11 @@
     }
   },
   "en": {
-    "sha256": "7cadfd454e851b3d1e1ec02fff5ded7b4336d7d64279724144cfd18c7f900887",
+    "sha256": "6753aa32eb0486eeed513a5f6a8ec1a7c7a67eb93fd8dab99698105b65cb55ce",
     "namespaces": {
       "account": {
-        "sha256": "81248d5171494f00ed2938fc833a9c065fa54246efc61abdda2f89a918defc79",
-        "keys": 73
+        "sha256": "a93be0ab0e8725a51fffaf643a87b805af17a267d09ea21898817b64ba77b45e",
+        "keys": 75
       },
       "customer": {
         "sha256": "9d972d95afd4677a341f55164a2d120e1b938bc34c3eafbdf90c1344ea3c8149",
@@ -106,11 +106,11 @@
     }
   },
   "es": {
-    "sha256": "8188ff02083a2f19b8c2b131cf230be51c8b40748cc276baf19e97995298cc1a",
+    "sha256": "067995a2ede0687265080626110a93d623bf93f233e801ef2f0f2118ccca10fc",
     "namespaces": {
       "account": {
-        "sha256": "18a0be49b2c08287cb33910503692ba0ea1255a94ea96f887a6ad64fac11cc75",
-        "keys": 73
+        "sha256": "0e977cb9c317e8defb908ef72d810640ff7ba2beda0f7a4bf1c86571a25f3459",
+        "keys": 75
       },
       "customer": {
         "sha256": "80b1c6f2bff22f4668fa414ea9a9532177277a1ae8149d8c41f657771eef468a",
@@ -159,11 +159,11 @@
     }
   },
   "pt": {
-    "sha256": "d2607d991f7108f27a3b0404b9dd565e947516b03e2ebdb3775ea573ed50ae5c",
+    "sha256": "e6e40f6ec34f8e552c9aef2875b449a44e21b42e7415b021f5f2aa02a288825c",
     "namespaces": {
       "account": {
-        "sha256": "827251a24ba2f34a6d242107d8c184427cbdb99d43a98dc76bac1958c77ca4cf",
-        "keys": 73
+        "sha256": "01659c8fd916139dd6464491a549a1b50ff0b933bbd0e76f0dca4e8bc40034e7",
+        "keys": 75
       },
       "customer": {
         "sha256": "ad0ca92714282755f1fcc5cde5d9afd2c097a9870adee71906212be8f2a0c4c1",
@@ -212,11 +212,11 @@
     }
   },
   "it": {
-    "sha256": "0d5899a4104e0bfa7db4ddb90aeb61343820dbf62b695ce46457ab84ba23d326",
+    "sha256": "a9b485ddd87eb9123efcece19f28a13faf6a078d85da501205a4d69d4073a9ff",
     "namespaces": {
       "account": {
-        "sha256": "2c18a276eb3cd52f472a606aa340c5e3099848372cbc344889e0a7d50eec5016",
-        "keys": 73
+        "sha256": "504c0627f3580391ad1710cd7f9f703a4a5c236700f3a88110dceb83e4af0e11",
+        "keys": 75
       },
       "customer": {
         "sha256": "35eec3525ca2e811bb4c973d3218244177e45dc3b7015518733adbc9b788b50b",
@@ -265,11 +265,11 @@
     }
   },
   "fr": {
-    "sha256": "7bb5b1474b5556acfcc522b2696e06c8c9990124e74b7ca299fa626eeb957a46",
+    "sha256": "94207ca478421ac3883d54cb3104c74394faabe8f3d15d984103f64301d83acb",
     "namespaces": {
       "account": {
-        "sha256": "ca484a1be1e72db0b89e8aaf2fbf4f1e9e32d8505ced2b4e41b0b2e4cb6e7fa7",
-        "keys": 73
+        "sha256": "3007a875a2159952dc0d2f6a09e7a6eaeabaf1d597dc95cdd1ba0c92eac2e4c3",
+        "keys": 75
       },
       "customer": {
         "sha256": "bc143f345ffd1ee949f875d7a1e9f057046207bf0d0130e88743ac11572ff87b",

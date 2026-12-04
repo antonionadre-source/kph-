@@ -9,6 +9,7 @@ const id=/^[A-Za-z0-9_-]{1,128}$/;
 const privateHeaders={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const credentialErrorCodes=new Set(['auth/argument-error','auth/invalid-argument','auth/invalid-id-token','auth/id-token-expired','auth/id-token-revoked','auth/user-disabled','auth/user-not-found']);
 const diagnosticErrorCodes=new Set(['auth/argument-error','auth/invalid-argument','auth/invalid-credential','auth/invalid-project-id','auth/internal-error','auth/network-request-failed','auth/insufficient-permission','app/invalid-credential','app/invalid-app-options','app/invalid-argument','app/duplicate-app','app/no-app','app/app-deleted','app/network-error','app/network-timeout','firestore/invalid-argument','firestore/failed-precondition','firestore/permission-denied','firestore/unauthenticated','firestore/unavailable','BOOKING_NOT_CONFIGURED','ERR_MODULE_NOT_FOUND','MODULE_NOT_FOUND','ERR_PACKAGE_PATH_NOT_EXPORTED','ERR_REQUIRE_ESM','ERR_REQUIRE_ASYNC_MODULE','ERR_AMBIGUOUS_MODULE_SYNTAX','ERR_INTERNAL_ASSERTION','ERR_DLOPEN_FAILED','ERR_UNSUPPORTED_DIR_IMPORT','ERR_IMPORT_ATTRIBUTE_MISSING','ERR_REQUIRE_CYCLE_MODULE','ENOENT','EACCES','ECONNRESET','ECONNREFUSED','ENOTFOUND','ETIMEDOUT','EAI_AGAIN']);
+const firestoreQuotaCodes=new Set<unknown>([8,'8','firestore/resource-exhausted']);
 /** UID comes exclusively from a revoked-token check. No browser role, UID or amount is trusted. */
 export function createDashboardHandler({getRuntime,getAuth,validCapture,schedule,clock=Date.now}:{getRuntime:()=>Promise<any>;getAuth:()=>Promise<any>;validCapture:(req:Request,runtime:any)=>boolean;schedule?:any;clock?:()=>number}):RequestHandler{
  return async(req,res)=>{
@@ -128,6 +129,18 @@ export function createDashboardHandler({getRuntime,getAuth,validCapture,schedule
    }
    try{await runtime.dashboard.after(result.effect);}catch{/* State/outbox is durable; never fabricate delivery. */}
    return res.json({data:result.data});
-  }catch(cause:any){const known=cause instanceof DashboardError||cause instanceof BookingInvoiceError;const status=known?cause.status:503;if(!known)console.error('[dashboard:unavailable]',{phase,errorCode:diagnosticErrorCodes.has(cause?.code)?cause.code:'unknown'});return res.status(status).json({error:{code:known?cause.code:'DASHBOARD_UNAVAILABLE',message:known&&cause.status===401?'Inicia sesión para continuar.':known&&cause.status===403?'Verifica tu sesión y permisos antes de continuar.':known&&cause.status===409?'El registro ha cambiado o necesita revisión. Actualiza la vista.':'No se pudo completar la operación. Revisa el estado antes de reintentar.',fields:known&&cause instanceof DashboardError?cause.fields:{}}});}
+  }catch(cause:any){
+   const known=cause instanceof DashboardError||cause instanceof BookingInvoiceError;
+   // Only a data-read failure may produce this state. The same numeric code
+   // during authentication or a write must retain its original failure path.
+   const quotaExceeded=!known&&phase==='load'&&firestoreQuotaCodes.has(cause?.code);
+   const status=known?cause.status:503;
+   if(!known)console.error('[dashboard:unavailable]',{phase,errorCode:quotaExceeded?'firestore/resource-exhausted':diagnosticErrorCodes.has(cause?.code)?cause.code:'unknown'});
+   return res.status(status).json({error:{
+    code:quotaExceeded?'DATA_SERVICE_QUOTA_EXCEEDED':known?cause.code:'DASHBOARD_UNAVAILABLE',
+    message:quotaExceeded?'No se pueden cargar los datos en este momento. Inténtelo más tarde.':known&&cause.status===401?'Inicia sesión para continuar.':known&&cause.status===403?'Verifica tu sesión y permisos antes de continuar.':known&&cause.status===409?'El registro ha cambiado o necesita revisión. Actualiza la vista.':'No se pudo completar la operación. Revisa el estado antes de reintentar.',
+    fields:known&&cause instanceof DashboardError?cause.fields:{},
+   }});
+  }
  };
 }

@@ -19,6 +19,8 @@ export default {
     "owner": "Propietario",
     "loading": "Cargando su espacio…",
     "loadError": "No se pudo abrir su espacio.",
+    "dataTemporarilyUnavailable": "Su espacio no está disponible temporalmente.",
+    "dataTemporarilyUnavailableBody": "No podemos cargar sus datos en este momento. Inténtelo de nuevo más tarde.",
     "retry": "Volver a intentar",
     "access": "Acceder",
     "restricted": "Acceso restringido",
