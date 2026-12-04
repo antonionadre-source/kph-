@@ -156,12 +156,13 @@ export default function AdminDashboard(props: PageProps) {
   ];
   const auditLabels: Record<string, string> = { requested: t('Solicitud recibida'), confirm: t('Revisar y confirmar'), propose_date: t('Proponer otra fecha'), cancel: t('Cancelación registrada'), start: t('Servicio iniciado'), complete: t('Servicio finalizado'), request_refund: t('Devolución solicitada'), retry_message: t('Reenvío solicitado'), accept_proposal: t('Propuesta aceptada por el cliente'), message: t('Mensaje registrado'), checkout_requested: t('Preparación de pago solicitada') };
 
-  if(chat&&tab==='messages')return <div className="admin-page admin-page-messages"><AdminChatInbox/></div>;
-  return <div className="admin-page">
-    <header className="admin-page-heading">
+  const pageHeading=<header className="admin-page-heading">
       <div><p className="eyebrow">{t("KRAKEN · TU ESPACIO DE TRABAJO")}</p><h1>{TITLES[tab] || TITLES.today}</h1></div>
       <span className="admin-mode"><Icon name="shield" size={17}/>{t("Panel del propietario")}</span>
-    </header>
+    </header>;
+  if(chat&&tab==='messages')return <div className="admin-page admin-page-messages">{pageHeading}<div className="admin-messages-card"><AdminChatInbox/></div></div>;
+  return <div className="admin-page">
+    {pageHeading}
     <ErrorText error={action ? '' : error}/>
     <div className={showRail ? 'admin-workspace' : 'admin-workspace single'}>
       <div className="admin-main">

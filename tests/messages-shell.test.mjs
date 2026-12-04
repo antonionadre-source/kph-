@@ -39,23 +39,31 @@ test('owner personal route offers the staff inbox without treating its authentic
  assert.equal(messagesShellText('unknown','ownerMessages'),messagesShellText('de','ownerMessages'));
 });
 
-test('Messages gets only the compact owner rail while other views retain their full sidebar and calendar',()=>{
- const direct=render(shell('messages'),{connected:true});
- assert.match(direct,/admin-shell is-messages-shell/);assert.match(direct,/class="messages-rail"/);assert.match(direct,/admin-content messages-content/);
- assert.doesNotMatch(direct,/mini-calendar|sidebar-profile|admin-mobile-header|class="sidebar/);
- assert.match(direct,/title="Mensajes" aria-label="Mensajes"/);
- assert.match(direct,/title="Consultas de Contacto" aria-label="Consultas de Contacto"/);
- assert.match(direct,/aria-current="page"/);
- const other=render(shell('cash'),{connected:true}),legacy=render(shell('messages'));
- for(const html of [other,legacy]){assert.match(html,/class="sidebar /);assert.match(html,/mini-calendar/);assert.doesNotMatch(html,/is-messages-shell|class="messages-rail"/);}
- assert.doesNotMatch(other,/Consultas de Contacto/);
+test('Messages and all other admin sections retain the same brand, sidebar, calendar, profile and navigation',()=>{
+ for(const language of ['de','en','es','pt','it','fr']){
+  const names=[];
+  for(const tab of ['today','orders','agenda','customers','cash','messages','contacts','settings']){
+   const html=render(shell(tab,{connectedMessages:true}),{connected:true,language});
+   assert.match(html,/class="admin-shell"/);assert.match(html,/class="sidebar /);assert.match(html,/mini-calendar/);assert.match(html,/sidebar-profile/);assert.match(html,/admin-mobile-header/);assert.match(html,/class="admin-content"/);
+   assert.doesNotMatch(html,/is-messages-shell|class="messages-rail"|messages-content/);
+   assert.ok(html.includes(messagesShellText(language,'contacts')));
+   const sidebar=html.slice(html.indexOf('<aside class="sidebar '),html.indexOf('</aside>'));
+   names.push([...sidebar.matchAll(/<button[^>]*><(?:svg|span)[\s\S]*?<span>([^<]+)<\/span>/g)].map(row=>row[1]));
+  }
+  assert.ok(names[0].length>=8);
+  names.forEach(name=>assert.deepEqual(name,names[0]));
+ }
+ const initializing=render(shell('today',{connectedMessages:true}));
+ assert.match(initializing,/Consultas de Contacto/,'navigation remains stable before chat finishes connecting');
+ assert.doesNotMatch(render(shell('today',{connectedMessages:false})),/Consultas de Contacto/);
 });
 
-test('connected Messages omits the page heading and keeps form enquiries in their explicit staff-only subview',()=>{
+test('connected Messages keeps the standard page heading and embeds the inbox while form enquiries stay separate',()=>{
  const props={data:snapshot,gateway,tab:'messages',onTabChange(){},refresh:async()=>{},notify(){}};
  const direct=render(React.createElement(AdminDashboard,props),{connected:true});
  assert.match(direct,/admin-page admin-page-messages/);assert.match(direct,/kr-chat-inbox/);
- assert.doesNotMatch(direct,/admin-page-heading|admin-contact-enquiries/);
+ assert.match(direct,/admin-page-heading/);assert.match(direct,/admin-messages-card/);assert.doesNotMatch(direct,/admin-contact-enquiries/);
+ assert.equal((direct.match(/<h1\b/g)||[]).length,1,'Messages has one page heading and a subordinate inbox title');
  const contact=render(React.createElement(AdminDashboard,{...props,tab:'contacts'}),{connected:true});
  assert.match(contact,/admin-contact-enquiries/);assert.match(contact,/Consultas de Contacto/);assert.doesNotMatch(contact,/kr-chat-inbox/);
  const deniedData={...snapshot,session:{...snapshot.session,role:'customer'},contactEnquiries:[{id:'private-form',message:'STAFF SECRET'}]};
@@ -87,25 +95,4 @@ test('the actual booking event bridge selects only staff-authorized snapshot boo
  handle({detail:{bookingId:'allowed-booking'}});assert.deepEqual(calls,[['select','allowed-booking'],['tab','orders']]);
  data.session={...snapshot.session,role:'customer'};handle({detail:{bookingId:'allowed-booking'}});assert.equal(calls.length,2);
  cleanup();assert.equal(listeners.size,0);
-});
-
-test('the actual Messages viewport effect follows the keyboard and restores styles, classes and listeners on exit',()=>{
- const source=ts.createSourceFile('DashboardShell.tsx',readFileSync(new URL('../components/account/DashboardShell.tsx',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),effects=[];
- function visit(node){if(ts.isCallExpression(node)&&node.expression.getText(source)==='useEffect'&&node.arguments[0]?.getText(source).includes("'kraken-messages-shell-active'"))effects.push(node.arguments[0]);ts.forEachChild(node,visit);}
- visit(source);assert.equal(effects.length,1);
- const javascript=ts.transpileModule('const install='+effects[0].getText(source)+';', {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
- const styles=new Map([['--kr-messages-viewport-height',{value:'900px',priority:'important'}]]),classes=new Set(['unrelated-body-class']);
- const events=()=>{const all=new Map();return{all,addEventListener(name,handler){const set=all.get(name)||new Set();set.add(handler);all.set(name,set);},removeEventListener(name,handler){all.get(name)?.delete(handler);if(!all.get(name)?.size)all.delete(name);}};};
- const viewport={...events(),height:668,offsetTop:0},window={...events(),innerHeight:668,visualViewport:viewport};
- const document={documentElement:{style:{getPropertyValue:name=>styles.get(name)?.value||'',getPropertyPriority:name=>styles.get(name)?.priority||'',setProperty:(name,value,priority='')=>styles.set(name,{value,priority}),removeProperty:name=>styles.delete(name)}},body:{classList:{contains:name=>classes.has(name),add:name=>classes.add(name),remove:name=>classes.delete(name)}}};
- const install=runInNewContext(javascript+';install',{window,document,messagesMode:true}),cleanup=install();
- assert.equal(styles.get('--kr-messages-viewport-height').value,'668px');assert.equal(styles.get('--kr-messages-viewport-top').value,'0px');assert.equal(classes.has('kraken-messages-shell-active'),true);
- viewport.height=310.4;viewport.offsetTop=72.7;for(const callback of viewport.all.get('resize'))callback();
- assert.equal(styles.get('--kr-messages-viewport-height').value,'310px');assert.equal(styles.get('--kr-messages-viewport-top').value,'73px');
- assert.ok(viewport.all.has('scroll'));assert.ok(window.all.has('resize'));assert.ok(window.all.has('orientationchange'));
- cleanup();assert.deepEqual(styles.get('--kr-messages-viewport-height'),{value:'900px',priority:'important'});assert.equal(styles.has('--kr-messages-viewport-top'),false);assert.deepEqual([...classes],['unrelated-body-class']);assert.equal(viewport.all.size,0);assert.equal(window.all.size,0);
- const inactive=runInNewContext(javascript+';install',{window,document,messagesMode:false});assert.equal(inactive(),undefined);assert.equal(viewport.all.size,0);assert.equal(window.all.size,0);
- window.visualViewport=undefined;window.innerHeight=390;
- const fallback=runInNewContext(javascript+';install',{window,document,messagesMode:true}),closeFallback=fallback();assert.equal(styles.get('--kr-messages-viewport-height').value,'390px');
- window.innerHeight=400;for(const callback of window.all.get('orientationchange'))callback();assert.equal(styles.get('--kr-messages-viewport-height').value,'400px');closeFallback();assert.equal(window.all.size,0);
 });

@@ -107,7 +107,7 @@ export default function AccountDashboard({admin=false,onNavigate,onReady}:{admin
   const connectedMessages=Boolean(chatTestBrowserConfig||chatProductionBrowserConfig);
   const ownerMessagesEntry=personalOwnerMessagesEnabled(admin,data.session.role,connectedMessages);
   const tab=dashboardTab(search,admin,Boolean(invoiceSection),connectedMessages);
-  const shell=<DashboardShell data={data} gateway={connected} tab={tab} admin={admin} ownerMessagesEntry={ownerMessagesEntry} onNavigate={onNavigate} onSignOut={signOut} refresh={refresh} notify={notify} guide={guide} contentRef={dashboardFocus} invoiceSection={invoiceSection}/>;
+  const shell=<DashboardShell data={data} gateway={connected} tab={tab} admin={admin} connectedMessages={connectedMessages} ownerMessagesEntry={ownerMessagesEntry} onNavigate={onNavigate} onSignOut={signOut} refresh={refresh} notify={notify} guide={guide} contentRef={dashboardFocus} invoiceSection={invoiceSection}/>;
   // A staff member's personal area keeps its private projection and offers the
   // owner inbox explicitly. It never loads an invented conversation with itself.
   return <div className="kr-account" lang={language}>{ownerMessagesEntry?shell:<ConnectedChatTestBoundary data={data} admin={admin} search={search}>{shell}</ConnectedChatTestBoundary>}{!(admin&&tab==='messages'&&connectedMessages)&&new URLSearchParams(search).get('profile')==='pending'&&<p className="info-note">{t('profilePending')}</p>}{notice&&<div className="toast" role="status"><Icon name="check"/>{notice}<button className="icon-button" type="button" aria-label={t('close')} onClick={()=>setNotice('')}><Icon name="close"/></button></div>}</div>;
