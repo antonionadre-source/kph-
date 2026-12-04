@@ -424,7 +424,7 @@ const App: React.FC = () => {
       )}
       
       {!isReviewPage && !isApprovedHome && !isAccountPage && <Header onNavigate={handleNavigate} currentPage={page as any} />}
-      {isLocalSeo && <div className="kraken-home"><ApprovedHeader onNavigate={handleNavigate} page="local" /></div>}
+      {isLocalSeo && <div className="kraken-home"><ApprovedHeader onNavigate={handleNavigate} page={page === 'tenancy-hub' ? 'moveout' : 'local'} /></div>}
       {isAccountPage ? <AccountLocaleBoundary language={language}>{renderPage()}</AccountLocaleBoundary> : renderPage()}
       {page==='login'||page==='register' ? <MinimalAccountFooter/> : !isEmailActionPage && (page!=='dashboard'||dashboardReady) && <Footer onNavigate={handleNavigate} contactPage={page === 'kontakt'} />}
       {mounted && !isReviewPage && !isEmailActionPage && (
