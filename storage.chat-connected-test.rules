@@ -1,0 +1,11 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Originals are decoded and sanitized in memory by the isolated ingest
+    // service. All writes and reads use narrowly scoped server IAM; the web
+    // application receives only short, authorized same-origin capabilities.
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

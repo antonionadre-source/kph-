@@ -4,6 +4,10 @@ import {DashboardError} from './dashboard-domain.ts';
 import {createChatStore} from './chat-store.ts';
 import {createChatService} from './chat-service.ts';
 import {createChatHandler} from './chat-handler.ts';
+import {readChatMediaConfig} from './chat-media-config.ts';
+import {createChatMediaService} from './chat-media-service.ts';
+import {createChatSupabaseStorage} from './chat-media-supabase.ts';
+import {readChatWhatsAppTestPolicy} from './chat-whatsapp-connected-policy.ts';
 import {assertChatCloudTestDatabase,chatTestPublicCapability,readChatCloudTestServerConfig} from './chat-test-config.ts';
 
 const base='/api/kraken-dashboard/chat',paths=new Set([base,base+'/messages',base+'/read',base+'/preferences',base+'/settings']);
@@ -29,7 +33,7 @@ export function validChatTestCapture(request:Pick<Request,'get'>,secret:string,n
   }catch{return false;}
 }
 /** A cloud TEST session must still belong to a current, verified allowlisted user. */
-export function createChatTestAuth(provider:{verifyIdToken(token:string,checkRevoked:boolean):Promise<any>;getUser(uid:string):Promise<any>},allowedEmails:readonly string[],diagnostic?:(entry:ChatTestDiagnostic)=>void){
+export function createChatTestAuth(provider:{verifyIdToken(token:string,checkRevoked:boolean):Promise<any>;getUser(uid:string):Promise<any>;getUserByEmail?(email:string):Promise<any>},allowedEmails:readonly string[],diagnostic?:(entry:ChatTestDiagnostic)=>void){
   async function currentUser(uid:string){
     if(!/^[-_A-Za-z0-9]{1,128}$/.test(uid||''))throw new DashboardError('SESSION_REQUIRED',401);
     const fresh=await provider.getUser(uid);
@@ -38,6 +42,13 @@ export function createChatTestAuth(provider:{verifyIdToken(token:string,checkRev
     return fresh;
   }
   return{
+    async getUserByEmail(email:string){
+      const normalized=normalizeEmail(email);
+      if(!allowedEmails.includes(normalized)||!provider.getUserByEmail)throw new DashboardError('CHAT_TEST_ACCOUNT_FORBIDDEN',403);
+      const user=await provider.getUserByEmail(normalized),fresh=await currentUser(user?.uid);
+      if(normalizeEmail(fresh.email)!==normalized)throw new DashboardError('CHAT_TEST_ACCOUNT_FORBIDDEN',403);
+      return fresh;
+    },
     async getUser(uid:string){try{return await currentUser(uid);}catch(error){diagnostic?.(chatTestFailureDiagnostic('user_lookup',error));throw error;}},
     async verifyIdToken(token:string,checkRevoked:boolean){
       let phase:ChatTestFailurePhase='token_verify';
@@ -80,8 +91,17 @@ export function createConnectedChatTestHandlers({env=process.env,getBookingRunti
     phase='auth_project';
     if(provider?.app?.options?.projectId&&provider.app.options.projectId!==config.projectId)throw new DashboardError('CHAT_TEST_PROJECT_MISMATCH',503);
     phase='service';
-    const auth=createChatTestAuth(provider,config.allowedEmails,diagnostic),chat=createChatService({store:createChatStore(booking.db,config),mode:'test',clock});
-    return{chat,auth,db:booking.db,origin:config.origin,mode:'test' as const,config,secret:booking.secret};
+    const auth=createChatTestAuth(provider,config.allowedEmails,diagnostic),store=createChatStore(booking.db,config);
+    const whatsappPolicy=readChatWhatsAppTestPolicy(config,env,clock());
+    const chat=createChatService({store,mode:'test',clock,whatsappPolicy});
+    const mediaConfig=readChatMediaConfig(env,config);
+    let media:ReturnType<typeof createChatMediaService>|null=null;
+    let mediaStorage:ReturnType<typeof createChatSupabaseStorage>|null=null;
+    if(mediaConfig){
+      mediaStorage=createChatSupabaseStorage(mediaConfig);
+      media=createChatMediaService({store,storage:mediaStorage,config:mediaConfig,clock});
+    }
+    return{chat,media,mediaConfig,mediaStorage,mediaStore:store,auth,db:booking.db,origin:config.origin,mode:'test' as const,config,secret:booking.secret};
     }catch(error){diagnostic(chatTestFailureDiagnostic(phase,error));throw error;}
   })();
   const getAuth=async()=>(await getRuntime()).auth;
@@ -92,9 +112,11 @@ export function createConnectedChatTestHandlers({env=process.env,getBookingRunti
     response.set({'X-Robots-Tag':'noindex, nofollow'});
     if(request.path===base+'/config'&&request.method==='GET'){response.set(privateHeaders);return response.json({data:chatTestPublicCapability(config)});}
     if(request.path==='/api/kraken-dashboard/access/config'&&request.method==='GET')return next();
-    // These two endpoints authenticate their own provider/runner instead of an
-    // end-user token. The webhook is normally mounted before this middleware.
-    if(request.path===base+'/email/webhook'||request.path===base+'/email/maintenance')return next();
+    // Enabled provider/runner endpoints authenticate before this middleware.
+    // An unregistered maintenance path must still require an account session.
+    if([base+'/email/webhook',base+'/email/maintenance'].includes(request.path))return next();
+    if(env.KRAKEN_CHAT_TEST_WHATSAPP_ENABLED==='true'&&[base+'/whatsapp/webhook',base+'/whatsapp/maintenance'].includes(request.path))return next();
+    if(env.KRAKEN_CHAT_TEST_SCHEDULER_ENABLED==='true'&&request.path===base+'/maintenance')return next();
     if(paths.has(request.path))return handler(request,response,next);
     if(/^\/api\/(?:booking(?:\/|$)|customer(?:\/|$)|recovery(?:\/|$)|bookings\/activity(?:\/|$))/.test(request.path)&&!(request.path==='/api/booking/config'&&request.method==='GET')){
       response.set(privateHeaders);return response.status(403).json({error:{code:'CHAT_TEST_CHAT_ONLY',message:'This TEST environment is restricted to the account chat.',fields:{}}});

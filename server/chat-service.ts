@@ -4,12 +4,16 @@ import type {DashboardActor} from './dashboard-service.ts';
 import {CHAT_COLLECTIONS as C,chatMessagesPath,type ChatStore,type ChatTransaction} from './chat-store.ts';
 import {BUSINESS_HOURS,isBusinessOpen} from '../src/config/business-hours.mjs';
 import {notificationJobForMessage} from './chat-email.ts';
+import {enqueueChatWhatsAppNotification} from './chat-whatsapp.ts';
+import {isChatWhatsAppTestPolicy,type ChatWhatsAppTestPolicy} from './chat-whatsapp-connected-policy.ts';
+import {prepareChatMessagePhotos,type ChatPhotoReference} from './chat-media-service.ts';
 
 export interface ChatMessage {
   id:string;conversationId:string;ownerUid:string;author:'admin'|'customer'|'system';
   text:string;bookingId:string|null;createdAt:string;sequence:number;channel:'Web'|'E-Mail';locale:string;isTest:true;
   customerMessageCount:number;adminMessageCount:number;legacyMessageId?:string;
   replyTo?:{id:string;text:string;author:'admin'|'customer'|'system';channel:'Web'|'E-Mail'};
+  photos?:ChatPhotoReference[];
 }
 export interface ChatConversation {
   id:string;ownerUid:string;name:string;locale:string;lastText:string;updatedAt:string;
@@ -42,8 +46,9 @@ function requireActor(actor:DashboardActor){if(!actor||!validId.test(actor.uid)|
 function own(conversation:ChatConversation|null,actor:DashboardActor){if(!conversation||conversation.isTest!==true||(!actor.admin&&conversation.ownerUid!==actor.uid))throw new DashboardError('NOT_FOUND',404);return conversation;}
 
 /** Phase 1 is deliberately unavailable in live mode until the TEST approval gate. */
-export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;mode:'test'|string;clock?:()=>number}){
+export function createChatService({store,mode,clock=Date.now,whatsappPolicy=null}:{store:ChatStore;mode:'test'|string;clock?:()=>number;whatsappPolicy?:ChatWhatsAppTestPolicy|null}){
   if(mode!=='test')throw new DashboardError('CHAT_TEST_ONLY',503);
+  if(whatsappPolicy&&!isChatWhatsAppTestPolicy(whatsappPolicy))throw new DashboardError('CHAT_WHATSAPP_TEST_CONFIGURATION_REQUIRED',503);
   const now=()=>new Date(clock()).toISOString();
   const audit=(tx:ChatTransaction,actor:DashboardActor,key:string,action:string,extra:any={})=>{
     const id=auditId(actor.uid,key,action);tx.create(C.audit,id,{id,actorUid:actor.uid,action,createdAt:now(),isTest:true,...extra});
@@ -111,8 +116,9 @@ export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;m
       return{conversations,messages:page,settings,preferences:{emailNotifications:ownRow?.emailNotifications??true},hasMore,nextBefore:hasMore?page[0]?.sequence||null:null};
     },
     async send(actor:DashboardActor,key:string,input:any,options:{channel?:'Web'|'E-Mail'}={}){
-      requireActor(actor);only(input,['conversationId','text','bookingId','locale','replyToMessageId']);
-      const messageText=inputText(input.text);const conversationId=input.conversationId;
+      requireActor(actor);only(input,['conversationId','text','bookingId','locale','replyToMessageId','photoIds']);
+      if(input.photoIds!==undefined&&(!Array.isArray(input.photoIds)||!input.photoIds.length||input.photoIds.length>8))throw new DashboardError('CHAT_MEDIA_LIMIT',400);
+      const messageText=inputText(input.text,2000,input.photoIds!==undefined);const conversationId=input.conversationId;
       if(typeof conversationId!=='string'||!validId.test(conversationId)||input.bookingId!==undefined&&input.bookingId!==null&&(typeof input.bookingId!=='string'||!validId.test(input.bookingId)))throw new DashboardError('INVALID_CHAT_INPUT');
       if(input.locale!==undefined&&!locales.includes(input.locale))throw new DashboardError('INVALID_LOCALE');
       if(input.replyToMessageId!==undefined&&(typeof input.replyToMessageId!=='string'||!validId.test(input.replyToMessageId)))throw new DashboardError('INVALID_CHAT_INPUT');
@@ -120,11 +126,12 @@ export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;m
       if(!actor.admin)await ensureCustomer(actor);
       // Omitting the optional field preserves fingerprints for older plain-text
       // intents, including a retry that crosses this TEST deployment.
-      const payload={conversationId,text:messageText,bookingId:input.bookingId||null,locale:language(input.locale||actor.locale),channel:options.channel||'Web',...(input.replyToMessageId?{replyToMessageId:input.replyToMessageId}:{})};
+      const payload={conversationId,text:messageText,bookingId:input.bookingId||null,locale:language(input.locale||actor.locale),channel:options.channel||'Web',...(input.replyToMessageId?{replyToMessageId:input.replyToMessageId}:{}),...(input.photoIds?{photoIds:input.photoIds}:{})};
       const result=await store.transact(actor.uid,'chat-send',key,payload,async tx=>{
         const conversation=own(await tx.get(C.conversations,conversationId),actor);
         if(!conversation.historyImported)throw new DashboardError('CHAT_HISTORY_PENDING',409);
         if(payload.bookingId){const booking=await tx.get('kraken_bookings',payload.bookingId);if(!booking||booking.ownerUid!==conversation.ownerUid||!(booking.mode==='test'||booking.isTest===true||booking.dashboard?.isTest===true))throw new DashboardError('NOT_FOUND',404);}
+        const media=payload.photoIds?await prepareChatMessagePhotos(tx,actor,conversation,payload.photoIds,payload.bookingId,clock()):null;
         let replyTo:ChatMessage['replyTo'];
         if(payload.replyToMessageId){
           // The browser supplies an ID, never trusted quote text or author. Read
@@ -137,9 +144,11 @@ export function createChatService({store,mode,clock=Date.now}:{store:ChatStore;m
         const times:number[]=(Array.isArray(rate?.times)?rate.times:[]).filter((at:any)=>Number.isFinite(at)&&at>stamp-60000);
         if(times.length>=20)throw new DashboardError('CHAT_RATE_LIMIT',429);
         tx.set(C.rates,rateId,{ownerUid:actor.uid,times:[...times,stamp],isTest:true});
-        const result=append(tx,{...conversation,...(!actor.admin?{locale:payload.locale}:{} )},{text:payload.text,bookingId:payload.bookingId,author:actor.admin?'admin':'customer',createdAt:now(),channel:payload.channel,locale:actor.admin?conversation.locale:payload.locale,isTest:true,...(replyTo?{replyTo}:{})});
+        const result=append(tx,{...conversation,...(!actor.admin?{locale:payload.locale}:{} )},{text:payload.text,bookingId:payload.bookingId,author:actor.admin?'admin':'customer',createdAt:now(),channel:payload.channel,locale:actor.admin?conversation.locale:payload.locale,isTest:true,...(replyTo?{replyTo}:{}),...(media?{photos:media.photos}:{})});
+        media?.attach(result.message.id);
         const job=notificationJobForMessage(result.message);
         if(job)tx.create(C.email,job.id,job);
+        enqueueChatWhatsAppNotification(tx,result.message,whatsappPolicy);
         audit(tx,actor,key,'message_sent',{conversationId,messageId:result.message.id,channel:payload.channel});
         if(!actor.admin&&!isBusinessOpen(new Date(stamp))){
           const date=new Intl.DateTimeFormat('sv-SE',{timeZone:BUSINESS_HOURS.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(stamp);

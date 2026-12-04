@@ -19,8 +19,12 @@ import { createKaiAssistantHandler } from "./server/kaiAssistant.ts";
 import { createContactRoutingHandlers } from "./src/contact/routing-server.ts";
 import { createContactIntakeHandlers } from "./server/contact-intake.ts";
 import { createBookingHandlers } from "./server/booking.ts";
-import { createConnectedChatTestHandlers } from "./server/chat-test-runtime.ts";
+import { createConnectedChatTestHandlers,validChatTestCapture } from "./server/chat-test-runtime.ts";
 import { createConnectedChatMailRoutes } from "./server/chat-connected-routes.ts";
+import { createConnectedChatWhatsAppRoutes } from "./server/chat-whatsapp-routes.ts";
+import { createChatMaintenanceRoutes,claimChatTestRunnerInvocation,finishChatTestRunnerInvocation } from "./server/chat-maintenance.ts";
+import { createChatMediaRoutes } from "./server/chat-media-routes.ts";
+import { createChatMediaIngestRoutes } from "./server/chat-media-ingest.ts";
 import { createVercelPaymentEmailScheduler } from "./server/booking-lifecycle.ts";
 // No need to define currentDirname or use import.meta.url as they are unused and cause a parse-time SyntaxError in bundled CommonJS on startup.
 
@@ -61,6 +65,16 @@ async function configureApplication() {
   const chatTest = createConnectedChatTestHandlers({getBookingRuntime:booking.initialize});
   const chatMail = createConnectedChatMailRoutes({chatTest});
   chatMail.mountEarly(app);
+  const chatWhatsApp=createConnectedChatWhatsAppRoutes({chatTest});
+  chatWhatsApp.mountEarly(app);
+  if(chatTest.config)app.use(createChatMediaIngestRoutes({getRuntime:chatTest.getRuntime,getAuth:chatTest.getAuth,validCapture:(request,runtime)=>validChatTestCapture(request,runtime.secret,Date.now())}));
+  createChatMaintenanceRoutes({config:chatTest.config,
+    claimInvocation:async(nonce,now)=>{const runtime=await chatTest.getRuntime();return claimChatTestRunnerInvocation(runtime.db,runtime.config,nonce,now);},
+    finishInvocation:async(nonce,summary,now)=>{const runtime=await chatTest.getRuntime();return finishChatTestRunnerInvocation(runtime.db,runtime.config,nonce,summary,now);},
+    runEmail:chatMail.enabled?()=>chatMail.runDue():undefined,
+    runWhatsApp:chatWhatsApp.enabled?()=>chatWhatsApp.runDue():undefined,
+    runMedia:process.env.KRAKEN_CHAT_MEDIA_ENABLED==='true'?async()=>{const runtime=await chatTest.getRuntime();if(!runtime.media)throw Error('CHAT_MEDIA_NOT_CONFIGURED');const result=await runtime.media.maintenance({limit:100});if(result.failed)throw Error('CHAT_MEDIA_CLEANUP_INCOMPLETE');return result;}:undefined,
+  }).mountEarly(app);
   app.post('/api/booking/payrexx/webhook', express.raw({ type: 'application/json', limit: '32kb' }), booking.webhook);
   app.post('/api/booking/email/webhook', express.raw({ type: 'application/json', limit: '32kb' }), booking.emailWebhook);
   const contactIntake = createContactIntakeHandlers();
@@ -91,6 +105,7 @@ async function configureApplication() {
     res.status(error?.type === 'entity.too.large' ? 413 : 400).json({ error: { code: 'INVALID_BODY' } });
   }) as express.ErrorRequestHandler);
   app.use(express.json());
+  app.use(createChatMediaRoutes({getRuntime:chatTest.getRuntime,getAuth:chatTest.getAuth,validCapture:(request,runtime)=>validChatTestCapture(request,runtime.secret,Date.now())}));
   app.use(chatTest.middleware);
   app.use(booking.middleware);
 

@@ -10,7 +10,7 @@ const headers={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofo
 const hash=(text:string)=>crypto.createHash('sha256').update(text).digest();
 const publicFailureCodes=new Set(['CHAT_TEST_NOT_READY','CHAT_TEST_PROJECT_MISMATCH','CHAT_TEST_DATABASE_MISMATCH','CHAT_TEST_MAIL_SECRETS_REQUIRED','CHAT_TEST_RESEND_KEY_REQUIRED','CHAT_TEST_MAIL_CONFIGURATION_REQUIRED']);
 type ChatTestRuntime={config:ChatCloudTestServerConfig|null;getRuntime():Promise<any>};
-type MailRuntime=Pick<ReturnType<typeof createChatConnectedEmailRuntime>,'webhook'|'maintenance'>;
+type MailRuntime=Pick<ReturnType<typeof createChatConnectedEmailRuntime>,'webhook'|'maintenance'> & {service?:{runDue():Promise<unknown>}};
 
 /** Registers nothing unless a separately verified cloud TEST explicitly enables mail. */
 export function createConnectedChatMailRoutes({chatTest,env=process.env,createMailRuntime=createChatConnectedEmailRuntime}:{
@@ -45,6 +45,8 @@ export function createConnectedChatMailRoutes({chatTest,env=process.env,createMa
   };
   return{
     enabled,webhook,maintenance,
+    /** The common OIDC endpoint authenticates its scheduler before calling this. */
+    async runDue(){if(!enabled)return{mode:'disabled'};const mail=await getMailRuntime();if(!mail.service)throw new Error('CHAT_TEST_EMAIL_UNAVAILABLE');return mail.service.runDue();},
     /** Call before any global/body JSON or authenticated dashboard middleware. */
     mountEarly(app:Express){
       if(!enabled)return;

@@ -1,7 +1,8 @@
-import type {ChatClient,ChatIdentity,ChatState,ChatMessage,ChatConversation,ChatSettings} from './types';
+import type {ChatClient,ChatIdentity,ChatState,ChatMessage,ChatConversation,ChatSettings,ChatPhotoReference,ChatMediaReservation,ChatMediaAccess} from './types';
 import type {FirebaseApp} from 'firebase/app';
 import type {EmulatorMockTokenOptions} from 'firebase/firestore';
 import {chatCloudTestOrigin,isChatCloudTestProjectId,type ChatCloudTestBrowserConfig} from './test-config';
+import {prepareChatPhoto,CHAT_PHOTO_PREPARED_MAX_BYTES} from './photo-prepare';
 
 export class ChatClientError extends Error {constructor(public code:string,public status=503){super(code);}}
 export function chatTestEnabled(){return (import.meta as any).env?.VITE_KRAKEN_CHAT_ENABLED==='true'&&typeof window!=='undefined'&&['localhost','127.0.0.1','[::1]'].includes(window.location.hostname);}
@@ -9,12 +10,15 @@ const isId=(value:unknown):value is string=>typeof value==='string'&&/^[A-Za-z0-
 const count=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>=0;
 const date=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 const author=(value:unknown)=>['admin','customer','system'].includes(value as string);
+const isPhotoId=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);
+export const validChatPhotoReference=(value:any):value is ChatPhotoReference=>Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')==='height,id,width'&&isPhotoId(value.id)&&Number.isSafeInteger(value.width)&&Number.isSafeInteger(value.height)&&value.width>=1&&value.height>=1&&value.width<=2000&&value.height<=2000);
+const validPhotos=(value:any)=>Array.isArray(value)&&value.length>0&&value.length<=8&&value.every(validChatPhotoReference)&&new Set(value.map(photo=>photo.id)).size===value.length;
 const validReply=(value:any)=>Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(key=>['id','text','author','channel'].includes(key))&&isId(value.id)&&typeof value.text==='string'&&value.text.length<=240&&author(value.author)&&['Web','E-Mail'].includes(value.channel));
 export function validChatConversation(value:any):value is ChatConversation{return Boolean(value&&isId(value.id)&&value.id===value.ownerUid&&value.isTest===true&&typeof value.name==='string'&&value.name.length<=120&&typeof value.lastText==='string'&&value.lastText.length<=200&&date(value.updatedAt)&&['de','en','es','pt','it','fr'].includes(value.locale)&&['lastSequence','customerReadSequence','adminReadSequence','unreadCustomer','unreadAdmin'].every(key=>count(value[key]))&&typeof value.needsReply==='boolean'&&(value.lastAuthor===undefined||author(value.lastAuthor))&&(value.adminReadAt===undefined||date(value.adminReadAt))&&(value.customerReadAt===undefined||date(value.customerReadAt)));}
-export function validChatMessage(value:any):value is ChatMessage{return Boolean(value&&isId(value.id)&&isId(value.conversationId)&&value.ownerUid===value.conversationId&&value.isTest===true&&author(value.author)&&typeof value.text==='string'&&value.text.length<=100000&&(value.bookingId===null||isId(value.bookingId))&&date(value.createdAt)&&count(value.sequence)&&value.sequence>0&&['Web','E-Mail'].includes(value.channel)&&['de','en','es','pt','it','fr'].includes(value.locale)&&(value.replyTo===undefined||validReply(value.replyTo)));}
+export function validChatMessage(value:any):value is ChatMessage{return Boolean(value&&isId(value.id)&&isId(value.conversationId)&&value.ownerUid===value.conversationId&&value.isTest===true&&author(value.author)&&typeof value.text==='string'&&value.text.length<=100000&&(value.bookingId===null||isId(value.bookingId))&&date(value.createdAt)&&count(value.sequence)&&value.sequence>0&&['Web','E-Mail'].includes(value.channel)&&['de','en','es','pt','it','fr'].includes(value.locale)&&(value.replyTo===undefined||validReply(value.replyTo))&&(value.photos===undefined||validPhotos(value.photos)));}
 
 /** Session-bound, same-origin writes. No credentials, token or message content is persisted. */
-export function createChatClient({uid,identity,origin,app,databaseId='(default)',emulatorHost,mockUserToken,fetcher=fetch,connectedTest}:{uid:string;identity:()=>ChatIdentity|null;origin:string;app:FirebaseApp;databaseId?:string;emulatorHost?:string;mockUserToken?:EmulatorMockTokenOptions;fetcher?:typeof fetch;connectedTest?:ChatCloudTestBrowserConfig}):ChatClient {
+export function createChatClient({uid,identity,origin,app,databaseId='(default)',emulatorHost,mockUserToken,fetcher=fetch,connectedTest,xhrFactory=()=>new XMLHttpRequest(),preparePhoto=prepareChatPhoto}:{uid:string;identity:()=>ChatIdentity|null;origin:string;app:FirebaseApp;databaseId?:string;emulatorHost?:string;mockUserToken?:EmulatorMockTokenOptions;fetcher?:typeof fetch;connectedTest?:ChatCloudTestBrowserConfig;xhrFactory?:()=>XMLHttpRequest;preparePhoto?:typeof prepareChatPhoto}):ChatClient {
   const url=new URL(origin),project=String(app.options.projectId||'');
   const localHost=emulatorHost||'127.0.0.1:8189';
   if(connectedTest){
@@ -49,6 +53,43 @@ export function createChatClient({uid,identity,origin,app,databaseId='(default)'
     return{sdk,db};
   })();
   return{
+    media:{
+      async config(){const value=await request<any>('/media/config');if(!value||typeof value.enabled!=='boolean'||value.maxBytes!==10485760||value.maxFiles!==8||value.monthlyLimit!==50)throw new ChatClientError('INVALID_SERVER_DATA',502);return value;},
+      async reserve(input,key){const value=await request<ChatMediaReservation[]>('/media/reservations','POST',input,key);if(!Array.isArray(value)||value.length!==input.files.length||value.length>8||value.some(item=>!item||!isPhotoId(item.id)||typeof item.ticket!=='string'||item.ticket.length>12000||!Number.isSafeInteger(item.expiresAt)||typeof item.url!=='string'))throw new ChatClientError('INVALID_SERVER_DATA',502);return value;},
+      async upload(file,reservation,options={}){
+        const person=current();if(!isPhotoId(reservation.id)||typeof reservation.ticket!=='string'||reservation.ticket.length>12000||!Number.isSafeInteger(file.size)||file.size<1||file.size>10485760||!['image/jpeg','image/png','image/heic','image/heif',''].includes(file.type))throw new ChatClientError('CHAT_MEDIA_FILE_INVALID',400);
+        let target:URL;try{target=new URL(reservation.url,url);}catch{throw new ChatClientError('INVALID_SERVER_DATA',502);}
+        if(target.origin!==url.origin||target.username||target.password||target.pathname!=='/api/kraken-dashboard/chat/media/upload'||target.search||target.hash)throw new ChatClientError('INVALID_SERVER_DATA',502);
+        if(options.signal?.aborted)throw new ChatClientError('CHAT_MEDIA_CANCELLED',499);
+        options.onPhase?.('preparing');options.onProgress?.(0);
+        let prepared:Blob;try{prepared=await preparePhoto(file,{signal:options.signal,onProgress:progress=>options.onProgress?.(Math.round(progress/10))});}catch(error){throw new ChatClientError(typeof error==='object'&&error&&'code'in error?String(error.code):'CHAT_MEDIA_PREPARATION_UNAVAILABLE',options.signal?.aborted?499:400);}
+        current();if(options.signal?.aborted)throw new ChatClientError('CHAT_MEDIA_CANCELLED',499);
+        if(!(prepared instanceof Blob)||prepared.type!=='image/jpeg'||prepared.size<1||prepared.size>CHAT_PHOTO_PREPARED_MAX_BYTES)throw new ChatClientError('CHAT_MEDIA_PREPARED_TOO_LARGE',400);
+        const token=await person.getIdToken();current();if(options.signal?.aborted)throw new ChatClientError('CHAT_MEDIA_CANCELLED',499);
+        const captureController=new AbortController(),captureAbort=()=>captureController.abort(),captureTimer=setTimeout(captureAbort,15000);options.signal?.addEventListener('abort',captureAbort,{once:true});
+        try{const capture=await fetcher(new URL('/api/booking/config',url),{credentials:'same-origin',cache:'no-store',redirect:'error',signal:captureController.signal});if(!capture.ok)throw new ChatClientError('CHAT_UNAVAILABLE',503);}catch(error){if(error instanceof ChatClientError)throw error;throw new ChatClientError(options.signal?.aborted?'CHAT_MEDIA_CANCELLED':'NETWORK_ERROR',options.signal?.aborted?499:503);}finally{clearTimeout(captureTimer);options.signal?.removeEventListener('abort',captureAbort);}
+        current();if(options.signal?.aborted)throw new ChatClientError('CHAT_MEDIA_CANCELLED',499);options.onPhase?.('uploading');
+        return new Promise<string>((resolve,reject)=>{
+          const xhr=xhrFactory();let settled=false;
+          const finish=(error?:ChatClientError,value?:string)=>{if(settled)return;settled=true;options.signal?.removeEventListener('abort',abort);error?reject(error):resolve(value!);};
+          const abort=()=>{xhr.abort();finish(new ChatClientError('CHAT_MEDIA_CANCELLED',499));};
+          xhr.open('POST',target.href,true);xhr.withCredentials=true;xhr.timeout=120000;
+          xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('X-Kraken-Upload-Ticket',reservation.ticket);xhr.setRequestHeader('Content-Type','image/jpeg');
+          xhr.upload.onprogress=event=>{if(event.lengthComputable&&!settled)options.onProgress?.(Math.min(100,10+Math.round(event.loaded/event.total*90)));};
+          xhr.onload=()=>{try{current();const envelope=JSON.parse(xhr.responseText);if(xhr.status<200||xhr.status>=300)throw new ChatClientError(typeof envelope?.error?.code==='string'?envelope.error.code:'CHAT_MEDIA_UPLOAD_FAILED',xhr.status);if(typeof envelope?.data?.receipt!=='string'||envelope.data.receipt.length>12000)throw new ChatClientError('INVALID_SERVER_DATA',502);finish(undefined,envelope.data.receipt);}catch(error){finish(error instanceof ChatClientError?error:new ChatClientError('INVALID_SERVER_DATA',502));}};
+          xhr.onerror=()=>finish(new ChatClientError('NETWORK_ERROR',503));xhr.ontimeout=()=>finish(new ChatClientError('CHAT_MEDIA_UPLOAD_TIMEOUT',504));xhr.onabort=()=>finish(new ChatClientError('CHAT_MEDIA_CANCELLED',499));
+          options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)return abort();xhr.send(prepared);
+        });
+      },
+      async finalize(id,receipt,key){if(!isPhotoId(id))throw new ChatClientError('CHAT_MEDIA_FILE_INVALID',400);const value=await request<ChatPhotoReference>('/media/'+id+'/finalize','POST',{receipt},key);if(!validChatPhotoReference(value)||value.id!==id)throw new ChatClientError('INVALID_SERVER_DATA',502);return value;},
+      cancel:(id,key)=>{if(!isPhotoId(id))throw new ChatClientError('CHAT_MEDIA_FILE_INVALID',400);return request('/media/'+id,'DELETE',{},key);},
+      async access(id){if(!isPhotoId(id))throw new ChatClientError('CHAT_MEDIA_FILE_INVALID',400);const value=await request<ChatMediaAccess>('/media/'+id+'/access');
+        const safe=(path:unknown)=>{try{if(typeof path!=='string')return false;const parsed=new URL(path,url);return parsed.origin===url.origin&&parsed.pathname==='/api/kraken-dashboard/chat/media/'+id+'/content'&&!parsed.username&&!parsed.password&&parsed.searchParams.has('token');}catch{return false;}};
+        if(!value||value.id!==id||!Number.isSafeInteger(value.expiresAt)||!validChatPhotoReference({id:value.id,width:value.width,height:value.height})||!safe(value.src)||!safe(value.thumbnail))throw new ChatClientError('INVALID_SERVER_DATA',502);return value;
+      },
+      async saveProperty(id,propertyId,key){if(!isPhotoId(id)||!isId(propertyId))throw new ChatClientError('CHAT_MEDIA_FILE_INVALID',400);const value=await request<ChatPhotoReference>('/media/'+id+'/save-property','POST',{propertyId},key);if(!validChatPhotoReference(value))throw new ChatClientError('INVALID_SERVER_DATA',502);return value;},
+      async propertyPhotos(propertyId){if(!isId(propertyId))throw new ChatClientError('CHAT_MEDIA_FILE_INVALID',400);const value=await request<ChatPhotoReference[]>('/media/property/'+propertyId);if(!Array.isArray(value)||value.some(item=>!validChatPhotoReference(item)))throw new ChatClientError('INVALID_SERVER_DATA',502);return value;},
+    },
     async load(conversationId,before){const state=await request<ChatState>('?'+new URLSearchParams({... (conversationId?{conversationId}:{}),... (before?{before:String(before)}:{})}));if(!state||!Array.isArray(state.conversations)||!Array.isArray(state.messages)||typeof state.settings?.responseTime!=='string'||!Array.isArray(state.settings?.quickReplies)||state.settings.quickReplies.some(value=>typeof value!=='string')||typeof state.preferences?.emailNotifications!=='boolean'||typeof state.hasMore!=='boolean'||!(state.nextBefore===null||count(state.nextBefore)))throw new ChatClientError('INVALID_SERVER_DATA',502);return{...state,conversations:state.conversations.filter(validChatConversation),messages:state.messages.filter(validChatMessage)};},
     async send(input,key){const message=await request<ChatMessage>('/messages','POST',input,key);if(!validChatMessage(message)||message.conversationId!==input.conversationId)throw new ChatClientError('INVALID_SERVER_DATA',502);return message;},
     async read(conversationId,sequence){const conversation=await request<ChatConversation>('/read','POST',{conversationId,sequence});if(!validChatConversation(conversation)||conversation.id!==conversationId)throw new ChatClientError('INVALID_SERVER_DATA',502);return conversation;},

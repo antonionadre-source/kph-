@@ -1,6 +1,7 @@
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {DashboardData,Locale} from '../../../src/dashboard/types';
-import type {ChatClient,ChatConversation,ChatMessage,ChatSettings,ChatState} from '../../../src/chat/types';
+import type {ChatClient,ChatConversation,ChatMessage,ChatPhotoReference,ChatSettings,ChatState} from '../../../src/chat/types';
+import type {MediaLimits} from './useChatPhotoUploads';
 import {ChatClientError} from '../../../src/chat/client';
 import {mergeChatConversations as mergeConversations,mergeChatMessages as mergeMessages} from '../../../src/chat/state';
 import {CHAT_CACHE_PREFIX as cachePrefix,parseChatCache} from '../../../src/chat/cache';
@@ -11,8 +12,8 @@ import {MessageCircle,Send,X,Check,CheckCheck,ChevronLeft,LoaderCircle,WifiOff,R
 import './chat.css';
 import {ChatThread} from './ChatThread';
 
-type Pending={id:string;conversationId:string;text:string;bookingId?:string;locale:Locale;status:'sending'|'failed';createdAt:string;replyToMessageId?:string};
-type Context={data:DashboardData;client:ChatClient;admin:boolean;conversations:ChatConversation[];messages:ChatMessage[];selected:string|null;bookingId:string;settings:ChatSettings;preferences:{emailNotifications:boolean};ready:boolean;error:string;online:boolean;opened:boolean;pending:Pending[];hasMore:boolean;trusted:boolean;unread:number;open:(conversationId?:string,bookingId?:string)=>void;close:()=>void;send:(text:string,bookingId?:string,replyToMessageId?:string)=>Promise<boolean>;retry:(id:string)=>void;discard:(id:string)=>void;read:(sequence:number)=>void;earlier:()=>Promise<void>;refresh:()=>Promise<void>;setBooking:(id:string)=>void;saveSettings:(input:ChatSettings)=>Promise<void>;savePreferences:(enabled:boolean)=>Promise<void>;setTrusted:(value:boolean)=>void};
+type Pending={id:string;conversationId:string;text:string;bookingId?:string;locale:Locale;status:'sending'|'failed';createdAt:string;replyToMessageId?:string;photos?:ChatPhotoReference[]};
+type Context={data:DashboardData;client:ChatClient;admin:boolean;conversations:ChatConversation[];messages:ChatMessage[];selected:string|null;bookingId:string;settings:ChatSettings;preferences:{emailNotifications:boolean};mediaLimits:MediaLimits;ready:boolean;error:string;online:boolean;opened:boolean;pending:Pending[];hasMore:boolean;trusted:boolean;unread:number;open:(conversationId?:string,bookingId?:string)=>void;close:()=>void;send:(text:string,bookingId?:string,replyToMessageId?:string,photos?:ChatPhotoReference[])=>Promise<boolean>;retry:(id:string)=>void;discard:(id:string)=>void;read:(sequence:number)=>void;earlier:()=>Promise<void>;refresh:()=>Promise<void>;setBooking:(id:string)=>void;saveSettings:(input:ChatSettings)=>Promise<void>;savePreferences:(enabled:boolean)=>Promise<void>;setTrusted:(value:boolean)=>void};
 const ChatContext=createContext<Context|null>(null);
 export const useKrakenChat=()=>useContext(ChatContext);
 const safeCache=(uid:string,admin:boolean)=>{try{return parseChatCache(localStorage.getItem(cachePrefix+uid),uid,admin);}catch{return null;}};
@@ -32,6 +33,7 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
   const [conversations,setConversations]=useState<ChatConversation[]>(initial?.conversations||[]),[messages,setMessages]=useState<ChatMessage[]>(initial?.messages||[]);
   const [selected,setSelected]=useState<string|null>(admin?null:uid),[messagesFor,setMessagesFor]=useState<string|null>(admin?null:uid),[bookingId,setBooking]=useState(''),[opened,setOpened]=useState(false);
   const [settings,setSettings]=useState<ChatSettings>({responseTime:'',quickReplies:[]}),[preferences,setPreferences]=useState({emailNotifications:true});
+  const [mediaLimits,setMediaLimits]=useState<MediaLimits>({enabled:false,maxBytes:10*1024*1024,maxFiles:8,monthlyLimit:50});
   const [ready,setReady]=useState(false),[error,setError]=useState(''),[online,setOnline]=useState(()=>navigator.onLine),[pending,setPending]=useState<Pending[]>([]),[hasMore,setHasMore]=useState(false),[nextBefore,setNextBefore]=useState<number|null>(null),[trusted,setTrusted]=useState(Boolean(initial));
   const mounted=useRef(true),selection=useRef(selected),messagesConversation=useRef(messagesFor),sending=useRef(new Set<string>()),readAttempts=useRef(new Map<string,number>()),requestVersion=useRef(0);
   selection.current=selected;
@@ -39,6 +41,7 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
   useEffect(()=>{try{for(let index=localStorage.length-1;index>=0;index--){const key=localStorage.key(index);if(key?.startsWith(cachePrefix)&&key!==cachePrefix+uid)localStorage.removeItem(key);}}catch{}},[uid]);
   useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
   useEffect(()=>{document.body.classList.add('kraken-live-chat-active');return()=>document.body.classList.remove('kraken-live-chat-active');},[]);
+  useEffect(()=>{let active=true;setMediaLimits({enabled:false,maxBytes:10*1024*1024,maxFiles:8,monthlyLimit:50});if(client.media)void client.media.config().then(value=>{if(active)setMediaLimits(value);}).catch(()=>{});return()=>{active=false;};},[client]);
   useEffect(()=>{try{if(trusted)localStorage.setItem(cachePrefix+uid,JSON.stringify({uid,admin,createdAt:Date.now(),conversations,messages:messages.slice(-50)}));else localStorage.removeItem(cachePrefix+uid);}catch{}},[uid,admin,trusted,conversations,messages]);
   const accept=useCallback((state:ChatState,conversationId:string|null)=>{
     setConversations(previous=>mergeConversations(previous,state.conversations));setSettings(state.settings);setPreferences(state.preferences);setHasMore(state.hasMore);setNextBefore(state.nextBefore);
@@ -64,14 +67,14 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
     setPending(previous=>previous.map(row=>row.id===item.id?{...row,status:'sending'}:row));
     try{
       if(!navigator.onLine)throw new ChatClientError('NETWORK_ERROR');
-      const result=await client.send({conversationId:item.conversationId,text:item.text,...(item.bookingId?{bookingId:item.bookingId}:{}),locale:chatLocale(item.locale),...(item.replyToMessageId?{replyToMessageId:item.replyToMessageId}:{})},item.id);
+      const result=await client.send({conversationId:item.conversationId,text:item.text,...(item.bookingId?{bookingId:item.bookingId}:{}),locale:chatLocale(item.locale),...(item.replyToMessageId?{replyToMessageId:item.replyToMessageId}:{}),...(item.photos?.length?{photoIds:item.photos.map(photo=>photo.id)}:{})},item.id);
       if(mounted.current){setPending(previous=>previous.filter(row=>row.id!==item.id));if(selection.current===item.conversationId){setMessages(previous=>{const same=messagesConversation.current===item.conversationId;messagesConversation.current=item.conversationId;return mergeMessages(same?previous:[],[result]);});setMessagesFor(item.conversationId);}setError('');}
       return true;
     }catch(cause){if(mounted.current){setPending(previous=>previous.map(row=>row.id===item.id?{...row,status:'failed'}:row));setError(cause instanceof ChatClientError?cause.code:'CHAT_UNAVAILABLE');}return false;}finally{sending.current.delete(item.id);}
   };
-  const send=async(text:string,booking?:string,replyToMessageId?:string)=>{
-    const value=text.trim();if(!selected||!value||value.length>2000)return false;
-    const item:Pending={id:crypto.randomUUID(),conversationId:selected,text:value,...(booking?{bookingId:booking}:{}),locale:chatLocale(language),status:'sending',createdAt:new Date().toISOString(),...(replyToMessageId?{replyToMessageId}:{})};setPending(previous=>[...previous,item]);
+  const send=async(text:string,booking?:string,replyToMessageId?:string,photos:ChatPhotoReference[]=[])=>{
+    const value=text.trim();if(!selected||(!value&&!photos.length)||value.length>2000||photos.length>8||photos.length&&!mediaLimits.enabled)return false;
+    const item:Pending={id:crypto.randomUUID(),conversationId:selected,text:value,...(booking?{bookingId:booking}:{}),locale:chatLocale(language),status:'sending',createdAt:new Date().toISOString(),...(replyToMessageId?{replyToMessageId}:{}),...(photos.length?{photos}:{})};setPending(previous=>[...previous,item]);
     await dispatch(item);return true;
   };
   const read=(sequence:number)=>{
@@ -84,7 +87,7 @@ function ChatSession({data,client,admin,children}:ProviderProps&{key?:string;adm
   const saveSettings=async(input:ChatSettings)=>{const value=await client.settings(input);if(mounted.current)setSettings(value);};
   const savePreferences=async(enabled:boolean)=>{const value=await client.preferences(enabled);if(mounted.current)setPreferences(value);};
   const unread=conversations.reduce((sum,row)=>sum+(admin?row.unreadAdmin:row.ownerUid===uid?row.unreadCustomer:0),0);
-  const value:Context={data,client,admin,conversations,messages:messagesFor===selected?messages:[],selected,bookingId,settings,preferences,ready,error,online,opened,pending:pending.filter(row=>row.conversationId===selected),hasMore,trusted,unread,open,close:()=>setOpened(false),send,retry:id=>{const item=pending.find(row=>row.id===id);if(item)void dispatch(item);},discard:id=>setPending(previous=>previous.filter(row=>row.id!==id||row.status==='sending')),read,earlier,refresh,setBooking,saveSettings,savePreferences,setTrusted};
+  const value:Context={data,client,admin,conversations,messages:messagesFor===selected?messages:[],selected,bookingId,settings,preferences,mediaLimits,ready,error,online,opened,pending:pending.filter(row=>row.conversationId===selected),hasMore,trusted,unread,open,close:()=>setOpened(false),send,retry:id=>{const item=pending.find(row=>row.id===id);if(item)void dispatch(item);},discard:id=>setPending(previous=>previous.filter(row=>row.id!==id||row.status==='sending')),read,earlier,refresh,setBooking,saveSettings,savePreferences,setTrusted};
   return <ChatContext.Provider value={value}>{children}{!admin&&<CustomerChat/>}</ChatContext.Provider>;
 }
 
@@ -93,13 +96,13 @@ export function ChatEntry({bookingId,conversationId,onOpen}:{bookingId?:string;c
 
 function CustomerChat(){
   const chat=useKrakenChat()!,{language}=useTranslation(),launcher=useRef<HTMLButtonElement>(null);
-  return <><button ref={launcher} type="button" className="kr-chat-launcher" aria-haspopup="dialog" aria-controls="kraken-customer-chat" aria-label={chatText(language,'title')} onClick={()=>chat.open()}><MessageCircle size={25}/><span>{chatText(language,'title')}</span><ChatUnreadBadge/></button>{chat.opened&&<ChatDialog id="kraken-customer-chat" onClose={chat.close} restoreFocus={()=>launcher.current?.focus()}><ChatThread onClose={chat.close}/></ChatDialog>}</>;
+  return <><button ref={launcher} type="button" className="kr-chat-launcher" aria-haspopup="dialog" aria-controls="kraken-customer-chat" aria-label={chatText(language,'title')} onClick={()=>chat.open()}><MessageCircle size={25}/><span>{chatText(language,'title')}</span><ChatUnreadBadge/></button>{chat.opened&&<ChatDialog id="kraken-customer-chat" onClose={chat.close} restoreFocus={()=>launcher.current?.focus()}><ChatThread key={chat.selected||''} onClose={chat.close}/></ChatDialog>}</>;
 }
 
 function ChatDialog({id,onClose,restoreFocus,children}:{id:string;onClose:()=>void;restoreFocus?:()=>void;children:ReactNode}){
   const dialog=useRef<HTMLDialogElement>(null),closeRef=useRef(onClose);closeRef.current=onClose;
   useEffect(()=>{const element=dialog.current;if(!element)return;const previous=document.activeElement as HTMLElement|null;if(!element.open)element.showModal();return()=>{element.close();if(restoreFocus)restoreFocus();else previous?.focus();};},[]);
-  useEffect(()=>{const element=dialog.current;if(!element)return;const previousScroll=window.scrollY,previousLocation=window.location.href;document.body.classList.add('kraken-chat-dialog-open');const viewport=window.visualViewport,resize=()=>{element.style.setProperty('--kr-chat-viewport-height',`${Math.round(viewport?.height||innerHeight)}px`);element.style.setProperty('--kr-chat-viewport-top',`${Math.round(viewport?.offsetTop||0)}px`);};resize();viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);return()=>{viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);document.body.classList.remove('kraken-chat-dialog-open');if(window.location.href===previousLocation)requestAnimationFrame(()=>window.scrollTo({top:previousScroll,behavior:'instant'}));};},[]);
+  useEffect(()=>{const element=dialog.current;if(!element)return;const previousScroll=window.scrollY,previousLocation=window.location.href;document.body.classList.add('kraken-chat-dialog-open');const viewport=window.visualViewport,touch=window.matchMedia('(pointer:coarse)'),resize=()=>{const height=Math.round(viewport?.height||innerHeight),top=Math.round(viewport?.offsetTop||0);element.style.setProperty('--kr-chat-viewport-height',`${height}px`);element.style.setProperty('--kr-chat-viewport-top',`${top}px`);element.dataset.viewportConstrained=String(touch.matches&&(top>0||height<innerHeight-100));};resize();viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);window.addEventListener('resize',resize);window.addEventListener('orientationchange',resize);touch.addEventListener('change',resize);return()=>{viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);window.removeEventListener('resize',resize);window.removeEventListener('orientationchange',resize);touch.removeEventListener('change',resize);document.body.classList.remove('kraken-chat-dialog-open');if(window.location.href===previousLocation)requestAnimationFrame(()=>window.scrollTo({top:previousScroll,behavior:'instant'}));};},[]);
   return <dialog ref={dialog} id={id} className="kr-chat-dialog" aria-labelledby="kr-chat-title" onCancel={event=>{event.preventDefault();closeRef.current();}} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeRef.current();}}}>{children}</dialog>;
 }
 

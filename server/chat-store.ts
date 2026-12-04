@@ -19,6 +19,8 @@ export interface ChatStore {
   conversations():Promise<any[]>;
   messages(uid:string,before?:number):Promise<any[]>;
   legacyMessages(uid:string):Promise<any[]>;
+  mediaCandidates?(now:number,limit:number):Promise<any[]>;
+  propertyMedia?(propertyId:string):Promise<any[]>;
   transact(actor:string,operation:string,key:string,payload:any,work:(tx:ChatTransaction)=>Promise<any>):Promise<{replay:boolean;data:any}>;
 }
 const clean=(value:any)=>JSON.parse(JSON.stringify(value));
@@ -39,6 +41,8 @@ export function createChatStore(db:Firestore,connectedTest?:ChatCloudTestServerC
     async get(name,id){return(await col(name).doc(id).get()).data()||null;},
     async conversations(){return(await col(CHAT_COLLECTIONS.conversations).orderBy('updatedAt','desc').limit(200).get()).docs.map(doc=>doc.data());},
     async messages(uid,before){let q:any=col(chatMessagesPath(uid)).orderBy('sequence','desc');if(before!==undefined)q=q.where('sequence','<',before);return(await q.limit(31).get()).docs.map((doc:any)=>doc.data());},
+    async mediaCandidates(now,limit){return(await col('kraken_chat_media').where('sweepAt','<=',now).orderBy('sweepAt','asc').limit(limit).get()).docs.map(doc=>doc.data());},
+    async propertyMedia(propertyId){const rows=(await col('kraken_chat_media').where('propertyId','==',propertyId).limit(101).get()).docs;if(rows.length>100)throw new DashboardError('DATASET_LIMIT_REACHED',503);return rows.map(doc=>doc.data());},
     async legacyMessages(uid){
       const bookings=await all(col('kraken_bookings').where('ownerUid','==',uid).orderBy('__name__'));
       const rows:any[]=[];
