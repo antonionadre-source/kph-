@@ -1,5 +1,6 @@
 {
   "name": "kraken-chat-production-runner",
+  "account_id": "8d0e5cee846a3487fc0f9aa303341b1e",
   "main": "worker.ts",
   "compatibility_date": "2026-12-04",
   "workers_dev": false,
@@ -15,6 +16,7 @@
     ]
   },
   "observability": {
+    "enabled": true,
     "logs": {
       "enabled": true,
       "head_sampling_rate": 1,
