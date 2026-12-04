@@ -1,0 +1,19 @@
+/* Messages uses the same sidebar, header, page padding and background as the
+ * other admin sections. Only its conversation card manages internal scrolling. */
+.kr-account .admin-page-messages { min-width:0; }
+.kr-account .admin-page-messages>.admin-messages-card {
+ min-width:0; height:clamp(520px,72dvh,820px); overflow:hidden;
+ border:1px solid var(--line,#d9e6ee); border-radius:18px; background:#fff; box-shadow:var(--shadow);
+}
+.kr-account .admin-page-messages>.admin-messages-card>.kr-chat-inbox { height:100%; min-height:0; margin:0; border:0; border-radius:inherit; }
+.kr-account .kr-chat-inbox-title h2 { margin:0; flex:1; font-size:23px; letter-spacing:-.7px; line-height:1.3; font-weight:800; color:#0f172a; }
+.kr-account .owner-personal-messages { display:flex; justify-content:flex-end; margin:0 0 16px; }
+.kr-account .owner-personal-messages a { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:8px 14px; border:1px solid #d6e3ec; border-radius:12px; background:#fff; color:#062b49; font-size:14px; font-weight:650; text-decoration:none; }
+.kr-account .owner-personal-messages a:hover { background:#eff8f5; }
+@media(max-width:767px) {
+ .kr-account .admin-page-messages>.admin-messages-card { height:clamp(480px,70dvh,720px); border-radius:16px; }
+ .kr-account .kr-chat-inbox-title h2 { font-size:25px; }
+ .kr-account .admin-page-messages .kr-chat-inbox-heading { padding-top:18px; }
+ .kr-account .owner-personal-messages { justify-content:stretch; margin-bottom:14px; }
+ .kr-account .owner-personal-messages a { width:100%; }
+}

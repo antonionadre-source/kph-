@@ -1,10 +1,20 @@
-import React, { useState, useEffect, useRef, lazy, Suspense, Component, ReactNode } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, ReactNode } from 'react';
 import { useTranslation } from '../i18n';
-import { getMetadataForPath, parsePath } from '../seoConfig';
+import { parsePath } from '../src/routing/router';
+import { toLegacyPath } from '../src/routing/site-paths';
+import { readPrivateCart, writePrivateCart } from '../src/booking/privateStorage';
 import Header from './Header';
-import Hero from './Hero';
+import ApprovedHome from './home/ApprovedHome';
+import ApprovedHeader from './home/ApprovedHeader';
+import { clientSeoState, protectPrivateHead, createClientSeoScheduler } from '../src/seo/client-state';
+import {AccountLocaleBoundary} from './account/AccountLocaleBoundary';
+import {accountPrivateMetadata,loadAccountLocale,type AccountPrivateRoute} from './account/account-locale';
+import {syncAccountHead} from '../src/account/private-head';
+import { LOCALE_LOCATION_EVENT, languageFromSearch, localizedNavigationUrl, type SiteLanguage } from '../src/locale';
 import Footer from './Footer';
+import MinimalAccountFooter from './account/MinimalAccountFooter';
 import { useAuth } from './Auth';
+import NotFoundPage from './NotFoundPage';
 
 // Helper for lazy loading modules with auto-retry on chunk load failures (e.g., stale bundle hashes)
 const lazyWithRetry = <T extends { default: React.ComponentType<any> }>(
@@ -27,46 +37,28 @@ const lazyWithRetry = <T extends { default: React.ComponentType<any> }>(
     }
   });
 
-// Lazy imports for below-the-fold Home sections
-const Section1Intro = lazyWithRetry(() => import('./Section1Intro'));
-const SegmentationSection = lazyWithRetry(() => import('./SegmentationSection'));
-const Section3Leistungen = lazyWithRetry(() => import('./Section3Leistungen'));
-const Section4Umzugsreinigung = lazyWithRetry(() => import('./Section4Umzugsreinigung'));
-const Section5Preise = lazyWithRetry(() => import('./Section5Preise'));
-const Section2Einsatzgebiete = lazyWithRetry(() => import('./Section2Einsatzgebiete'));
-const Section7Gruender = lazyWithRetry(() => import('./Section7Gruender'));
-const ValuesSection = lazyWithRetry(() => import('./ValuesSection'));
-const Section6FAQ = lazyWithRetry(() => import('./Section6FAQ'));
-const Section8Blog = lazyWithRetry(() => import('./Section8Blog'));
-const Clients = lazyWithRetry(() => import('./Clients'));
+
 const FloatingMascot = lazyWithRetry(() => import('./FloatingMascot'));
-const FloatingCTA = lazyWithRetry(() => import('./FloatingCTA'));
 const CookieConsent = lazyWithRetry(() => import('./CookieConsent'));
 
 // Lazy imports for subpages to reduce initial bundle size and enable route-based code splitting
-const ConsultationPage = lazyWithRetry(() => import('./ConsultationPage'));
+const CalculatorRoute = lazyWithRetry(() => import('./calculator/CalculatorRoute'));
+const CustomerAccessRoute = lazyWithRetry(() => import('./calculator/CustomerAccessRoute'));
 const SeoServiceCityPage = lazyWithRetry(() => import('./SeoServiceCityPage'));
-const AboutPage = lazyWithRetry(() => import('./AboutPage'));
-const ComicPage = lazyWithRetry(() => import('./ComicPage'));
-const ServicesPage = lazyWithRetry(() => import('./ServicesPage'));
-const CommercialServicesPage = lazyWithRetry(() => import('./CommercialServicesPage'));
+const AboutPage = lazyWithRetry(() => import('./about/ApprovedAbout'));
+const ApprovedServices = lazyWithRetry(() => import('./services/ApprovedServices'));
+const MovingServicesPage = lazyWithRetry(() => import('./home/MovingServicesPage'));
+const TenancyGuidePage = lazyWithRetry(() => import('./TenancyGuidePage'));
 const LoginPage = lazyWithRetry(() => import('./LoginPage'));
 const RegisterPage = lazyWithRetry(() => import('./RegisterPage'));
-const Dashboard = lazyWithRetry(() => import('./Dashboard'));
+const KrakenAuthActionPage = lazyWithRetry(() => import('./account/KrakenAuthActionPage'));
+const Dashboard = lazyWithRetry(() => import('./account/AccountDashboard'));
 const GDPRPage = lazyWithRetry(() => import('./GDPRPage'));
-const HSEPage = lazyWithRetry(() => import('./HSEPage'));
 const TermsPage = lazyWithRetry(() => import('./TermsPage'));
-const SustainabilityPage = lazyWithRetry(() => import('./SustainabilityPage'));
-const CareersPage = lazyWithRetry(() => import('./CareersPage'));
-const OurStoryPage = lazyWithRetry(() => import('./OurStoryPage'));
 const ImpressumPage = lazyWithRetry(() => import('./ImpressumPage'));
 const KontaktPage = lazyWithRetry(() => import('./KontaktPage'));
-const ComicShopPage = lazyWithRetry(() => import('./ComicShopPage'));
-const BlogPage = lazyWithRetry(() => import('./BlogPage'));
-const CommercialQuotePage = lazyWithRetry(() => import('./CommercialQuotePage'));
 const ReviewInvitePage = lazyWithRetry(() => import('./ReviewInvitePage'));
 const RegionHubPage = lazyWithRetry(() => import('./RegionHubPage').then(m => ({ default: m.RegionHubPage })));
-const MunicipalityPage = lazyWithRetry(() => import('./MunicipalityPage').then(m => ({ default: m.MunicipalityPage })));
 const CoverageHubPage = lazyWithRetry(() => import('./CoverageHubPage'));
 
 interface ChunkErrorBoundaryProps {
@@ -129,18 +121,27 @@ const PageLoader = () => (
   </div>
 );
 
-// --- Firebase Configuration (Modular v9+) ---
-import { auth as firebaseAuth } from './firebase';
-export const auth = firebaseAuth;
-// ------------------------------
-
-const CART_STORAGE_KEY = 'kraken_cart_persistent';
+function changeLocation(target: string, language: SiteLanguage, replace = false) {
+  const destination = localizedNavigationUrl(target, window.location.href, language);
+  const current = window.location.pathname + window.location.search + window.location.hash;
+  if (destination !== current) {
+    if (replace) window.history.replaceState(window.history.state, '', destination);
+    else window.history.pushState(null, '', destination);
+  }
+  window.dispatchEvent(new Event(LOCALE_LOCATION_EVENT));
+  return new URL(destination, window.location.origin);
+}
 
 const PATH_TO_PAGE_MAP: Record<string, string> = {
   '/': 'home',
   '/quote': 'consultation',
+  '/quote-demo': 'calculator-demo',
+  '/customer-access': 'customer-access',
   '/about': 'about',
+  '/ueber-kraken': 'about',
   '/services': 'services-page',
+  '/leistungen': 'approved-services',
+  '/kleine-umzuege': 'moving-services',
   '/commercial': 'commercial-services',
   '/careers': 'careers',
   '/sustainability': 'sustainability-page',
@@ -158,8 +159,9 @@ const PATH_TO_PAGE_MAP: Record<string, string> = {
   '/kontakt': 'kontakt',
   '/login': 'login',
   '/register': 'register',
+  '/auth/action': 'auth-action',
   '/dashboard': 'dashboard',
-  '/commercial-quote': 'commercial-quote',
+  '/admin': 'admin',
   '/review-invite': 'review-invite',
   '/reviews': 'review-invite',
   '/reviewsvip': 'review-invite',
@@ -169,8 +171,12 @@ const PATH_TO_PAGE_MAP: Record<string, string> = {
 const PAGE_TO_PATH_MAP: Record<string, string> = {
   'home': '/',
   'consultation': '/quote',
+  'calculator-demo': '/quote-demo',
+  'customer-access': '/customer-access',
   'about': '/about',
   'services-page': '/services',
+  'approved-services': '/leistungen',
+  'moving-services': '/kleine-umzuege',
   'commercial-services': '/commercial',
   'careers': '/careers',
   'sustainability-page': '/sustainability',
@@ -185,14 +191,27 @@ const PAGE_TO_PATH_MAP: Record<string, string> = {
   'kontakt': '/kontakt',
   'login': '/login',
   'register': '/register',
+  'auth-action': '/auth/action',
   'dashboard': '/dashboard',
-  'commercial-quote': '/commercial-quote',
+  'admin': '/admin',
   'review-invite': '/reviews',
+  'tenancy-hub': '/umzugsreinigung',
+  'tenancy-checklist': '/ratgeber/wohnungsabgabe-zuerich-checkliste',
 };
 
 
 const App: React.FC = () => {
   const { language, t } = useTranslation();
+  const [seoUrl, setSeoUrl] = useState(() => typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/');
+  useEffect(() => {
+    const syncSeoUrl = () => setSeoUrl(window.location.pathname + window.location.search);
+    window.addEventListener('popstate', syncSeoUrl);
+    window.addEventListener(LOCALE_LOCATION_EVENT, syncSeoUrl);
+    return () => {
+      window.removeEventListener('popstate', syncSeoUrl);
+      window.removeEventListener(LOCALE_LOCATION_EVENT, syncSeoUrl);
+    };
+  }, []);
   const [page, setPage] = useState(() => {
     const currentPath = typeof window !== 'undefined' ? window.location.pathname : '/';
     return parsePath(currentPath).page;
@@ -208,10 +227,12 @@ const App: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   
   const [mounted, setMounted] = useState(false);
-  const cartLoadedRef = useRef(false);
+  const [dashboardReady,setDashboardReady]=useState(false);
+  useEffect(()=>{if(page!=='dashboard')setDashboardReady(false);},[page]);
   
   // Persistent Cart State
-  const [cart, setCart] = useState<any[]>([]);
+  const [cart, setCart] = useState<any[]>(() => readPrivateCart());
+  const persistedCartRef = useRef(JSON.stringify(cart));
 
   // Load cart, set mounted state and force scroll to top on mount
   useEffect(() => {
@@ -220,24 +241,16 @@ const App: React.FC = () => {
       if ('scrollRestoration' in window.history) {
         window.history.scrollRestoration = 'manual';
       }
-      window.scrollTo(0, 0);
+      if (!window.location.hash) window.scrollTo(0, 0);
     }
-    try {
-      const saved = localStorage.getItem(CART_STORAGE_KEY);
-      if (saved) {
-        setCart(JSON.parse(saved));
-      }
-    } catch (e) {
-      console.error('Failed to load cart', e);
-    }
-    cartLoadedRef.current = true;
   }, []);
 
-  // Sync Cart to LocalStorage
+  // Persist only changed anonymous service choices; a reload does not extend retention.
   useEffect(() => {
-    if (cartLoadedRef.current) {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
-    }
+    const snapshot = JSON.stringify(cart);
+    if (snapshot === persistedCartRef.current) return;
+    writePrivateCart(cart);
+    persistedCartRef.current = snapshot;
   }, [cart]);
 
   // Synchronize state with URL on popstate and initial load
@@ -251,33 +264,10 @@ const App: React.FC = () => {
       setSeoCityId(parsed.cityId);
       setSeoServiceId(parsed.serviceId);
       
-      const isReviewUser = typeof window !== 'undefined' && localStorage.getItem('kraken_review_user') === 'true';
-      const isStaff = user?.email?.toLowerCase().trim().endsWith('@krakenpfm.ch') || 
-                      user?.email?.toLowerCase().trim() === 'kai@krakenpfm.ch' || 
-                      user?.email?.toLowerCase().trim() === 'antonio.nadre@anotherstar.com';
-
-      // Guard dashboard access
-      if (targetPage === 'dashboard') {
-        if (authLoading) {
-          setPage('dashboard');
-        } else if (!user) {
-          setPage('login');
-          if (window.location.pathname !== '/login') {
-            window.history.replaceState(null, '', '/login' + window.location.search);
-          }
-        } else if (isReviewUser && !isStaff) {
-          // Strictly block dashboard access for reviewers and redirect to home
-          setPage('home');
-          if (window.location.pathname !== '/') {
-            window.history.replaceState(null, '', '/' + window.location.search);
-          }
-        } else {
-          setPage('dashboard');
-        }
-      } else {
-        setPage(targetPage);
-      }
-      window.scrollTo(0, 0);
+      // Private routes resolve Firebase identity inside their own boundary.
+      // A local review flag cannot grant or remove access to account records.
+      setPage(targetPage);
+      if (!window.location.hash) window.scrollTo(0, 0);
     };
 
     window.addEventListener('popstate', handleLocationChange);
@@ -304,95 +294,44 @@ const App: React.FC = () => {
     }
   }, [page]);
 
-  const handleNavigate = (targetPage: string) => {
-    const isReviewUser = typeof window !== 'undefined' && localStorage.getItem('kraken_review_user') === 'true';
-    const isStaff = user?.email?.toLowerCase().trim().endsWith('@krakenpfm.ch') || 
-                    user?.email?.toLowerCase().trim() === 'kai@krakenpfm.ch' || 
-                    user?.email?.toLowerCase().trim() === 'antonio.nadre@anotherstar.com';
-
+  const handleNavigate = useCallback((targetPage: string) => {
     if (targetPage.startsWith('/')) {
-      if (window.location.pathname !== targetPage) {
-        window.history.pushState(null, '', targetPage + window.location.search);
-      }
-      const parsed = parsePath(targetPage);
+      const destination = changeLocation(targetPage, language);
+      const parsed = parsePath(destination.pathname);
       setSeoCityId(parsed.cityId);
       setSeoServiceId(parsed.serviceId);
       setPage(parsed.page);
-      window.scrollTo(0, 0);
+      if (!window.location.hash) window.scrollTo(0, 0);
       return;
     }
 
-    if (targetPage === 'dashboard') {
-      if (!user) {
-        const loginPath = PAGE_TO_PATH_MAP['login'] || '/login';
-        if (window.location.pathname !== loginPath) {
-          window.history.pushState(null, '', loginPath + window.location.search);
-        }
-        setPage('login');
-        window.scrollTo(0, 0);
-        return;
-      }
-      if (isReviewUser && !isStaff) {
-        // Prevent review-logged users from opening dashboard
-        const homePath = '/';
-        if (window.location.pathname !== homePath) {
-          window.history.pushState(null, '', homePath + window.location.search);
-        }
-        setPage('home');
-        window.scrollTo(0, 0);
-        return;
-      }
-    }
     
     const targetPath = PAGE_TO_PATH_MAP[targetPage] || '/';
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState(null, '', targetPath + window.location.search);
-    }
+    changeLocation(targetPath, language);
     setPage(targetPage);
-    window.scrollTo(0, 0);
-  };
+    if (!window.location.hash) window.scrollTo(0, 0);
+  }, [language, user]);
 
-  // --- Dynamic SEO: per-page <title> and meta description (DE primary, fully localized) ---
+  // The server head is authoritative on arrival; load page metadata only for a stale SPA head.
+  const seoScheduler=useRef<ReturnType<typeof createClientSeoScheduler>|null>(null);
+  if(!seoScheduler.current)seoScheduler.current=createClientSeoScheduler(()=>import('../src/seo/client'),()=>window.location.pathname+window.location.search);
   React.useEffect(() => {
-    const currentPath = window.location.pathname;
-    const meta = getMetadataForPath(currentPath, language);
-
-    document.title = meta.title;
-    let desc = document.querySelector('meta[name="description"]');
-    if (!desc) {
-      desc = document.createElement('meta');
-      desc.setAttribute('name', 'description');
-      document.head.appendChild(desc);
+    const path=window.location.pathname+window.location.search;
+    const publicHost=['krakenpfm.ch','www.krakenpfm.ch'].includes(window.location.hostname);
+    if(['login','register','dashboard'].includes(page)){
+      let active=true;
+      protectPrivateHead(document,clientSeoState(path,language,publicHost));
+      // Download the private screen and its locale concurrently; the gate still
+      // prevents any untranslated screen from rendering before its copy is ready.
+      const screen=page==='dashboard'?import('./account/AccountDashboard'):page==='register'?import('./RegisterPage'):import('./LoginPage');
+      void screen.catch(()=>{});
+      void loadAccountLocale(language).then(()=>{
+        if(active&&window.location.pathname+window.location.search===path)syncAccountHead(document,path,language,accountPrivateMetadata(language,('/'+page) as AccountPrivateRoute),publicHost);
+      }).catch(()=>{});
+      return()=>{active=false;};
     }
-    desc.setAttribute('content', meta.description);
-
-    // Canonical link
-    let canonical = document.querySelector('link[rel="canonical"]');
-    if (!canonical) {
-      canonical = document.createElement('link');
-      canonical.setAttribute('rel', 'canonical');
-      document.head.appendChild(canonical);
-    }
-    canonical.setAttribute('href', meta.canonical);
-
-    // Hreflang links (Disabled per SEO requirements)
-    const alternates = document.querySelectorAll('link[rel="alternate"][hreflang]');
-    alternates.forEach(el => el.remove());
-
-    // Synchronize OG and Twitter tags dynamically
-    const ogTitle = document.querySelector('meta[property="og:title"]');
-    if (ogTitle) ogTitle.setAttribute('content', meta.title);
-
-    const ogDesc = document.querySelector('meta[property="og:description"]');
-    if (ogDesc) ogDesc.setAttribute('content', meta.description);
-
-    const twTitle = document.querySelector('meta[name="twitter:title"]');
-    if (twTitle) twTitle.setAttribute('content', meta.title);
-
-    const twDesc = document.querySelector('meta[name="twitter:description"]');
-    if (twDesc) twDesc.setAttribute('content', meta.description);
-  }, [page, language, seoCityId, seoServiceId]);
-
+    return seoScheduler.current!.synchronize(path,language,document,publicHost);
+  },[page,language,seoCityId,seoServiceId,seoUrl]);
 
   const renderPage = () => {
     return (
@@ -402,14 +341,14 @@ const App: React.FC = () => {
           switch (page) {
             case 'about':
               return <AboutPage onNavigate={handleNavigate} />;
-            case 'comic-page':
-              return <ComicPage onNavigate={handleNavigate} />;
-            case 'services-page':
-              return <ServicesPage onNavigate={handleNavigate} />;
-            case 'commercial-services':
-              return <CommercialServicesPage onNavigate={handleNavigate} />;
-            case 'commercial-quote':
-              return <CommercialQuotePage onNavigate={handleNavigate} />;
+            case 'approved-services':
+              return <ApprovedServices onNavigate={handleNavigate} />;
+            case 'moving-services':
+              return <MovingServicesPage onNavigate={handleNavigate} />;
+            case 'tenancy-hub':
+              return <TenancyGuidePage />;
+            case 'tenancy-checklist':
+              return <TenancyGuidePage guide />;
             case 'review-invite':
               return <ReviewInvitePage onNavigate={handleNavigate} />;
             case 'redirecting':
@@ -427,155 +366,42 @@ const App: React.FC = () => {
                 </div>
               );
             case 'clients':
-              return <Clients onNavigate={handleNavigate} />;
+              return <LoginPage onNavigate={handleNavigate} />;
             case 'dashboard':
-              if (authLoading) {
-                return (
-                  <div id="auth-loading-screen" className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6 text-center">
-                    <div className="relative w-16 h-16 mb-6">
-                      <div className="absolute inset-0 rounded-full border-4 border-blue-600/10"></div>
-                      <div className="absolute inset-0 rounded-full border-4 border-t-blue-600 border-r-blue-600 animate-spin"></div>
-                    </div>
-                    <h3 className="text-lg font-semibold text-slate-800 font-sans">Lade Kraken PFM...</h3>
-                    <p className="text-slate-500 text-sm mt-1 max-w-xs font-sans">Einen Moment bitte, während die Verbindung hergestellt wird.</p>
-                  </div>
-                );
-              }
-              if (!user) {
-                return <Clients onNavigate={handleNavigate} />;
-              }
-              return <Dashboard />;
+              return <Dashboard onNavigate={handleNavigate} onReady={setDashboardReady} />;
+            case 'admin':
+              return <Dashboard admin onNavigate={handleNavigate} />;
             case 'login':
               return <LoginPage onNavigate={handleNavigate} />;
             case 'register':
               return <RegisterPage onNavigate={handleNavigate} />;
+            case 'auth-action':
+              return <KrakenAuthActionPage />;
             case 'consultation':
-              return <ConsultationPage onNavigate={handleNavigate} cart={cart} setCart={setCart} />;
+              return <CalculatorRoute onNavigate={handleNavigate} cart={cart} />;
+            case 'calculator-demo':
+              return <CalculatorRoute onNavigate={handleNavigate} preview />;
+            case 'customer-access':
+              return <CustomerAccessRoute onNavigate={handleNavigate} />;
             case 'gdpr':
               return <GDPRPage />;
-            case 'hse':
-              return <HSEPage />;
             case 'terms':
               return <TermsPage onNavigate={handleNavigate} />;
             case 'impressum':
               return <ImpressumPage onNavigate={handleNavigate} />;
             case 'kontakt':
               return <KontaktPage onNavigate={handleNavigate} />;
-            case 'sustainability-page':
-              return <SustainabilityPage onNavigate={handleNavigate} />;
-            case 'careers':
-              return <CareersPage onNavigate={handleNavigate} />;
-            case 'our-story':
-              return <OurStoryPage onNavigate={handleNavigate} />;
-            case 'comic-shop':
-              return <ComicShopPage onNavigate={handleNavigate} cart={cart} setCart={setCart} />;
-            case 'blog':
-              return <BlogPage onNavigate={handleNavigate} />;
             case 'region-hub':
               return <RegionHubPage regionId={seoCityId as any} onNavigate={handleNavigate} />;
-            case 'municipality-page':
-              return <MunicipalityPage municipalitySlug={seoCityId} onNavigate={handleNavigate} />;
             case 'seo-landing':
               return <SeoServiceCityPage cityId={seoCityId} serviceId={seoServiceId} onNavigate={handleNavigate} />;
             case 'coverage-hub':
               return <CoverageHubPage onNavigate={handleNavigate} />;
             case '404':
-              return (
-                <div id="404-not-found-screen" className="flex flex-col items-center justify-center min-h-[85vh] bg-slate-950 text-white p-8 text-center relative overflow-hidden font-sans">
-                  {/* Visual Background Accent */}
-                  <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
-                  
-                  <div className="relative z-10 max-w-xl mx-auto">
-                    {/* Animated Mascot / Badge */}
-                    <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-white/5 border border-white/10 text-blue-500 text-3xl font-black mb-8 shadow-2xl animate-pulse">
-                      🐙
-                    </div>
-                    
-                    <h1 className="text-4xl md:text-5xl font-black tracking-tight mb-4 text-white">
-                      Hoppla! Seite nicht gefunden
-                    </h1>
-                    
-                    <p className="text-sm md:text-base text-slate-400 mb-10 leading-relaxed max-w-md mx-auto">
-                      Die gesuchte Seite existiert nicht oder wurde verschoben. Finden Sie schnell den richtigen Weg mit unseren Direktlinks:
-                    </p>
-
-                    {/* Quick Navigation Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10 text-left">
-                      <button
-                        onClick={() => handleNavigate('/einsatzgebiete')}
-                        className="flex items-center justify-between p-4 rounded-2xl bg-white/5 hover:bg-blue-600/15 border border-white/10 hover:border-blue-500/50 transition-all group"
-                      >
-                        <div>
-                          <div className="text-xs font-black uppercase text-blue-400 tracking-wider mb-0.5">{t('nav.coverage')}</div>
-                          <div className="text-sm font-bold text-white group-hover:text-blue-300 transition-colors">{t('footer.allLocations')}</div>
-                        </div>
-                        <span className="text-blue-500 text-lg group-hover:translate-x-1 transition-transform">→</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleNavigate('/quote')}
-                        className="flex items-center justify-between p-4 rounded-2xl bg-white/5 hover:bg-blue-600/15 border border-white/10 hover:border-blue-500/50 transition-all group"
-                      >
-                        <div>
-                          <div className="text-xs font-black uppercase text-blue-400 tracking-wider mb-0.5">Sofort-Offerte</div>
-                          <div className="text-sm font-bold text-white group-hover:text-blue-300 transition-colors">Preis berechnen (CHF)</div>
-                        </div>
-                        <span className="text-blue-500 text-lg group-hover:translate-x-1 transition-transform">→</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleNavigate('/reinigung/region-zuerich')}
-                        className="flex items-center justify-between p-4 rounded-2xl bg-white/5 hover:bg-blue-600/15 border border-white/10 hover:border-blue-500/50 transition-all group sm:col-span-2"
-                      >
-                        <div>
-                          <div className="text-xs font-black uppercase text-blue-400 tracking-wider mb-0.5">Regional-Hub Zürich</div>
-                          <div className="text-sm font-bold text-white group-hover:text-blue-300 transition-colors">Umzugs- &amp; Facility Services in Zürich</div>
-                        </div>
-                        <span className="text-blue-500 text-lg group-hover:translate-x-1 transition-transform">→</span>
-                      </button>
-                    </div>
-
-                    {/* Support Channels */}
-                    <div className="flex flex-col sm:flex-row items-center justify-center gap-4 border-t border-white/5 pt-8">
-                      <button
-                        onClick={() => handleNavigate('/')}
-                        className="w-full sm:w-auto px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-black uppercase tracking-widest rounded-full transition-all text-white"
-                      >
-                        Zur Startseite
-                      </button>
-
-                      <a
-                        href="https://wa.me/41774505705"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full sm:w-auto px-6 py-3 bg-[#25D366] hover:bg-[#20ba56] text-xs font-black uppercase tracking-widest rounded-full transition-all text-slate-950 inline-flex items-center justify-center gap-2 shadow-lg"
-                      >
-                        <span>Live-Support via WhatsApp</span>
-                        <span className="inline-block w-2 h-2 bg-slate-950 rounded-full animate-ping" />
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              );
+              return <NotFoundPage />;
             case 'home':
             default:
-              return (
-                <main className="pb-16 sm:pb-24">
-                  <Hero onNavigate={handleNavigate} />
-                  <Suspense fallback={null}>
-                    <Section1Intro onNavigate={handleNavigate} />
-                    <SegmentationSection onNavigate={handleNavigate} />
-                    <Section3Leistungen onNavigate={handleNavigate} />
-                    <Section4Umzugsreinigung onNavigate={handleNavigate} />
-                    <Section5Preise onNavigate={handleNavigate} />
-                    <Section2Einsatzgebiete onNavigate={handleNavigate} />
-                    <Section7Gruender onNavigate={handleNavigate} />
-                    <ValuesSection />
-                    <Section6FAQ onNavigate={handleNavigate} />
-                    <Section8Blog onNavigate={handleNavigate} />
-                  </Suspense>
-                </main>
-              );
+              return <ApprovedHome onNavigate={handleNavigate} />;
           }
         })()}
       </Suspense>
@@ -584,24 +410,24 @@ const App: React.FC = () => {
 };
 
   const isReviewPage = page === 'review-invite';
+  const isEmailActionPage = page === 'auth-action';
+  const isAccountPage = ['login','register','dashboard','admin','customer-access','auth-action'].includes(page);
+  const isLocalSeo = ['region-hub', 'municipality-page', 'coverage-hub', 'seo-landing','tenancy-hub','tenancy-checklist'].includes(page);
+  const isApprovedHome = isLocalSeo || ['home', 'approved-services', 'moving-services', 'about', 'kontakt', 'consultation', 'calculator-demo', 'customer-access'].includes(page);
 
   return (
     <div className="bg-slate-50 text-gray-800 relative">
-      {mounted && !isReviewPage && (
+      {mounted && !isReviewPage && !isAccountPage && (
         <Suspense fallback={null}>
           <FloatingMascot currentPage={page} cart={cart} onNavigate={handleNavigate} seoCityId={seoCityId} />
-          <FloatingCTA onNavigate={handleNavigate} currentPage={page} />
         </Suspense>
       )}
       
-      {!isReviewPage && <Header onNavigate={handleNavigate} currentPage={page as any} />}
-      {renderPage()}
-      {!isReviewPage && (
-        <Suspense fallback={null}>
-          <Footer onNavigate={handleNavigate} />
-        </Suspense>
-      )}
-      {mounted && !isReviewPage && (
+      {!isReviewPage && !isApprovedHome && !isAccountPage && <Header onNavigate={handleNavigate} currentPage={page as any} />}
+      {isLocalSeo && <div className="kraken-home"><ApprovedHeader onNavigate={handleNavigate} page={page === 'tenancy-hub' ? 'moveout' : 'local'} /></div>}
+      {isAccountPage ? <AccountLocaleBoundary language={language}>{renderPage()}</AccountLocaleBoundary> : renderPage()}
+      {page==='login'||page==='register' ? <MinimalAccountFooter/> : !isEmailActionPage && (page!=='dashboard'||dashboardReady) && <Footer onNavigate={handleNavigate} contactPage={page === 'kontakt'} />}
+      {mounted && !isReviewPage && !isEmailActionPage && (
         <Suspense fallback={null}>
           <CookieConsent onNavigate={handleNavigate} />
         </Suspense>

@@ -1,0 +1,73 @@
+/* Contact shares the public header, container and design tokens. */
+.kraken-contact-page { color:var(--kr-ink); background:var(--kr-paper); }
+.kraken-contact-page .contact-page-main { min-width:0; padding:48px 0 80px; background:var(--kr-paper); }
+.kraken-contact-page .contact-shell { margin-inline:auto; }
+.kraken-contact-page .contact-intro { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"copy hours" "actions actions"; gap:28px 36px; align-items:end; margin:0 0 40px; }
+.kraken-contact-page .contact-intro-copy { grid-area:copy; max-width:960px; min-width:0; }
+.kraken-contact-page .contact-eyebrow { margin:0 0 16px; color:var(--kr-muted); font-size:var(--kr-text-sm); font-weight:800; letter-spacing:.08em; line-height:1.5; }
+.kraken-contact-page #contact-title { color:var(--kr-ink); font-size:var(--kr-text-h1); line-height:1.08; letter-spacing:-.045em; margin:0 0 20px; overflow-wrap:break-word; }
+.kraken-contact-page .contact-intro-description { font-size:var(--kr-text-lg); line-height:1.7; color:var(--kr-muted); margin:0; max-width:680px; }
+.kraken-contact-page .contact-intro-actions { grid-area:actions; max-width:100%; }
+.kraken-contact-page .contact-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.kraken-contact-page .contact-action svg { width:20px; height:20px; flex:none; }
+.kraken-contact-page .contact-intro-hours { grid-area:hours; display:flex; align-items:center; gap:10px; max-width:100%; color:var(--kr-ink); background:var(--kr-surface); border:1px solid var(--kr-line); border-radius:var(--kr-button-radius); font-size:var(--kr-text-sm); line-height:1.6; margin:0; padding:12px 16px; }
+.kraken-contact-page .contact-intro-hours svg { width:20px; height:20px; flex:none; }
+.kraken-contact-page .contact-response-time { margin:10px 0 0; font-size:var(--kr-text-sm); color:var(--kr-muted); }
+.kraken-contact-page .contact-main-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start; gap:28px; }
+.kraken-contact-page .contact-main-grid>* { min-width:0; }
+.kraken-contact-page .contact-person { display:flex; align-items:center; justify-content:space-between; gap:32px; border:1px solid var(--kr-line); background:var(--kr-surface); border-radius:var(--radius,24px); padding:30px; margin:40px 0 0; }
+.kraken-contact-page .contact-person-heading { display:flex; align-items:center; gap:18px; min-width:0; }
+.kraken-contact-page .contact-person-avatar { width:64px; height:64px; flex:none; display:grid; place-items:center; border-radius:50%; background:var(--kr-mint); color:var(--kr-ink); font-size:1.375rem; font-weight:800; }
+.kraken-contact-page .contact-person-avatar img { width:100%; height:100%; object-fit:cover; border-radius:inherit; }
+.kraken-contact-page .contact-person .contact-eyebrow { margin:0 0 5px; letter-spacing:.045em; font-size:var(--kr-text-sm); }
+.kraken-contact-page .contact-person h2 { font-size:var(--kr-text-h3); color:var(--kr-ink); margin:0 0 4px; letter-spacing:-.025em; }
+.kraken-contact-page .contact-person-heading p:last-child { margin:0; font-size:var(--kr-text-sm); color:var(--kr-muted); }
+.kraken-contact-page .contact-person-links { display:flex; flex-wrap:wrap; align-items:center; gap:20px 28px; min-width:0; }
+.kraken-contact-page .contact-person-links :is(a,p) { display:flex; align-items:center; gap:10px; margin:0; min-height:48px; }
+.kraken-contact-page .contact-person-links svg { width:20px; height:20px; color:var(--kr-navy); flex:none; }
+.kraken-contact-page .contact-person-links span { min-width:0; }
+.kraken-contact-page .contact-person-links small { display:block; color:var(--kr-muted); font-size:var(--kr-text-sm); line-height:1.5; }
+.kraken-contact-page .contact-person-links strong { display:block; color:var(--kr-ink); font-size:var(--kr-text-sm); line-height:1.65; font-weight:750; overflow-wrap:anywhere; }
+.kraken-contact-page .contact-person-links a:hover strong { text-decoration:underline; text-underline-offset:4px; }
+.kraken-contact-page .contact-faq { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:64px; padding:64px 0 0; }
+.kraken-contact-page .contact-faq h2 { color:var(--kr-ink); font-size:var(--kr-text-h2); line-height:1.15; letter-spacing:-.035em; margin:0; max-width:330px; }
+.kraken-contact-page .contact-faq details { border-bottom:1px solid var(--kr-line); }
+.kraken-contact-page .contact-faq details:first-child { border-top:1px solid var(--kr-line); }
+.kraken-contact-page .contact-faq summary { display:flex; justify-content:space-between; gap:18px; align-items:center; min-height:64px; padding:21px 0; font-size:var(--kr-text-base); font-weight:750; line-height:1.6; cursor:pointer; list-style:none; }
+.kraken-contact-page .contact-faq summary::-webkit-details-marker { display:none; }
+.kraken-contact-page .contact-faq summary>span { font-size:1.5rem; line-height:1; flex:none; font-weight:400; }
+.kraken-contact-page .contact-faq details[open] summary>span { transform:rotate(45deg); }
+.kraken-contact-page .contact-faq details p { margin:0; padding:0 28px 22px 0; font-size:var(--kr-text-base); line-height:1.8; color:var(--kr-muted); }
+.kraken-contact-page .contact-shell :is(a,button,input,select,textarea,summary):focus-visible { outline:var(--kr-focus); outline-offset:4px; }
+.kraken-contact-page .desktop-nav a[aria-current="page"] { text-decoration:underline; text-decoration-color:#43b28a; text-underline-offset:8px; text-decoration-thickness:2px; }
+.kraken-contact-page .mobile-nav a[aria-current="page"] { color:#17664f; }
+@media(max-width:1150px) {
+  .kraken-contact-page .contact-intro { grid-template-columns:minmax(0,1fr); grid-template-areas:"copy" "actions" "hours"; gap:22px; }
+  .kraken-contact-page .contact-intro-hours { width:fit-content; }
+  .kraken-contact-page .contact-person { align-items:flex-start; flex-direction:column; gap:24px; }
+}
+@media(max-width:1024px) {
+  .kraken-contact-page .contact-page-main { padding-top:36px; padding-bottom:56px; }
+  .kraken-contact-page .contact-main-grid { grid-template-columns:minmax(0,1fr); gap:24px; }
+  .kraken-contact-page .contact-intro { margin-bottom:30px; }
+  .kraken-contact-page .contact-person { padding:26px; margin-top:24px; }
+  .kraken-contact-page .contact-person-links { gap:16px 28px; }
+  .kraken-contact-page .contact-faq { grid-template-columns:minmax(0,1fr); gap:24px; padding-top:44px; }
+  .kraken-contact-page .contact-faq h2 { max-width:none; }
+}
+@media(max-width:600px) {
+  .kraken-contact-page .contact-page-main { padding-top:30px; padding-bottom:44px; }
+  .kraken-contact-page .contact-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .kraken-contact-page .contact-intro-actions { width:100%; }
+  .kraken-contact-page .contact-action:first-child { grid-column:1/-1; }
+  .kraken-contact-page .contact-actions .contact-action { padding:12px 9px; font-size:var(--kr-text-sm); }
+  .kraken-contact-page .contact-intro-description { font-size:var(--kr-text-base); }
+  .kraken-contact-page .contact-person { padding:22px 18px; }
+  .kraken-contact-page .contact-person-heading { gap:13px; }
+  .kraken-contact-page .contact-person-avatar { width:56px; height:56px; font-size:1.25rem; }
+  .kraken-contact-page .contact-person-links { display:grid; gap:14px; width:100%; }
+  .kraken-contact-page .contact-faq { gap:22px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .kraken-contact-page .contact-shell * { scroll-behavior:auto; transition:none; }
+}

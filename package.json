@@ -5,20 +5,33 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && mkdir -p dist && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "node --import tsx scripts/generate-sitemap.mjs && node scripts/generate-terms-policy.mjs --check && node --import tsx scripts/build-terms-manifest.mjs && node --import tsx scripts/build-terms-pdfs.mjs && vite build && node scripts/render-services.mjs && node scripts/render-about.mjs && node scripts/render-contact.mjs && node scripts/render-seo.mjs && mkdir -p dist && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build:vercel": "node scripts/build-vercel.mjs",
     "start": "node dist/server.cjs",
     "lint": "tsc --noEmit",
     "preview": "vite preview",
-    "audit:images": "tsx scripts/audit-images.ts"
+    "audit:images": "tsx scripts/audit-images.ts",
+    "test:home": "node --import tsx --test tests/home-*.test.*",
+    "test:kai": "node --import tsx --test tests/kai-*.test.*",
+    "dev:chat-test": "FIRESTORE_EMULATOR_HOST=127.0.0.1:8189 tsx scripts/chat-test-server.ts",
+    "test:chat": "node --import tsx --test tests/chat-backend.test.ts tests/chat-client.test.ts tests/chat-state.test.ts tests/chat-email.test.ts tests/chat-history-ui.test.mjs",
+    "test:chat:emulator": "FIRESTORE_EMULATOR_HOST=127.0.0.1:8189 node --import tsx --test tests/chat-firestore.test.ts tests/chat-store-emulator.test.ts tests/chat-email-emulator.test.ts",
+    "test:chat:browser": "KRAKEN_CHAT_BROWSER_TEST=true node --test tests/chat-browser.test.mjs && node tests/chat-session.browser.mjs && node tests/chat-responsive.browser.mjs",
+    "test": "node --import tsx --test tests/*.test.*",
+    "check:seo": "node --import tsx scripts/generate-sitemap.mjs --check && node --import tsx --test tests/seo-*.test.*",
+    "build:emails": "node scripts/build-email-studio.mjs",
+    "demo:language": "node reference/kraken-emails/examples/selected-language.mjs"
   },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",
     "@google/genai": "^1.31.0",
+    "@mapbox/vector-tile": "3.0.0",
     "@tailwindcss/vite": "^4.2.2",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.14.0",
+    "@vercel/functions": "3.11.4",
     "@vitejs/plugin-react": "^5.0.0",
     "axios": "^1.13.5",
     "compression": "^1.8.1",
@@ -27,19 +40,26 @@
     "esbuild": "^0.28.0",
     "express": "^5.2.1",
     "firebase": "^12.14.0",
+    "firebase-admin": "^14.5.1",
+    "google-auth-library": "10.6.1",
     "jimp": "^1.6.1",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.1",
+    "libheif-js": "1.23.5",
     "lucide-react": "^0.577.0",
     "motion": "^12.36.0",
+    "pbf": "5.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "svix": "^2.11.1",
+    "swissqrbill": "4.4.4",
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
   },
   "devDependencies": {
-    "rollup-plugin-visualizer": "^7.1.1"
+    "rollup-plugin-visualizer": "^7.1.1",
+    "sharp": "^0.35.5"
   }
 }

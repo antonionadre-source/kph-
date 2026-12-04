@@ -1,12 +1,18 @@
+import "../src/styles/route-utilities.css";
 
 import React from 'react';
 import { useTranslation } from '../i18n';
 import { ShieldCheckIcon, DocumentTextIcon, GlobeIcon } from './icons';
-import { getGDPRTranslation } from './docTranslations';
+import { getGDPRTranslation } from './legal/privacy';
+import { publicHref } from '../src/routing/site-paths';
+import './legal/legal.css';
+import {dashboardPrivacyCopy} from '../src/account/dashboard-privacy-copy';
+import {chatPrivacyCopy} from '../src/account/chat-privacy-copy';
 
 const GDPRPage: React.FC = () => {
   const { language } = useTranslation();
   const gTrans = getGDPRTranslation(language);
+  const dashboardStorage=dashboardPrivacyCopy(language),chatPrivacy=chatPrivacyCopy(language);
 
   // Fixed: Made children optional to avoid "Property 'children' is missing" error when passed as JSX children
   const Section = ({ title, children, icon }: { title: string, children?: React.ReactNode, icon?: React.ReactNode }) => (
@@ -22,13 +28,13 @@ const GDPRPage: React.FC = () => {
   );
 
   return (
-    <main className="bg-slate-50 pt-32 pb-24 min-h-screen">
+    <main id="main" className="kraken-legal-page bg-slate-50 pt-32 pb-24 min-h-screen">
       <div className="container mx-auto px-6 max-w-4xl">
         
         {/* Header Area */}
         <div className="relative rounded-[3rem] overflow-hidden mb-16 bg-[#001D3D] text-white min-h-[30vh] flex items-center p-8 md:p-12 shadow-xl">
           <div className="absolute inset-0 z-0">
-            <img src="/kai privacy.webp" alt="Privacy at Kraken" className="w-full h-full object-cover opacity-35 object-center" referrerPolicy="no-referrer" />
+            <img src="/kai privacy.webp" alt="" aria-hidden="true" className="w-full h-full object-cover opacity-35 object-center" referrerPolicy="no-referrer" />
             <div className="absolute inset-0 bg-gradient-to-r from-[#001D3D] via-[#001D3D]/80 to-transparent" />
           </div>
           <div className="relative z-10 max-w-2xl text-left">
@@ -46,6 +52,7 @@ const GDPRPage: React.FC = () => {
         {/* Section 1: Privacy Policy */}
         <Section title={gTrans.introTitle} icon={<GlobeIcon className="w-6 h-6" />}>
            <p className="text-gray-700 leading-relaxed font-medium">{gTrans.introP1}</p>
+           <a className="kr-button kr-button--quiet" href={publicHref('/impressum',language)}>{gTrans.controllerLink}</a>
         </Section>
 
         <Section title={gTrans.collectTitle}>
@@ -87,6 +94,15 @@ const GDPRPage: React.FC = () => {
                   <p className="text-gray-700 text-sm font-medium">{gTrans.retentionTime}</p>
                </div>
             </div>
+        </Section>
+
+        <Section title={gTrans.browserStorageTitle}>
+           <p className="text-gray-700 leading-relaxed">{gTrans.browserStorageText}</p>
+           <div className="privacy-account-storage"><table><caption>{dashboardStorage.title}</caption><thead><tr><th>{dashboardStorage.name}</th><th>{dashboardStorage.data}</th><th>{dashboardStorage.duration}</th></tr></thead><tbody><tr><td data-label={dashboardStorage.name}>sessionStorage</td><td data-label={dashboardStorage.data}>{dashboardStorage.purpose}</td><td data-label={dashboardStorage.duration}>{dashboardStorage.retention}</td></tr></tbody></table></div>
+        </Section>
+
+        <Section title={chatPrivacy.title}>
+           {chatPrivacy.paragraphs.map((paragraph,index)=><p className="text-gray-700 leading-relaxed" key={index}>{paragraph}</p>)}
         </Section>
 
         <Section title={gTrans.rightsTitle}>
