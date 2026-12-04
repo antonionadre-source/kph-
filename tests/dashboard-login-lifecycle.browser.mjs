@@ -14,7 +14,7 @@ const built=await build({entryPoints:[fixture],bundle:true,write:false,platform:
   build.onResolve({filter:/Auth(?:\.tsx)?$/},args=>path.resolve(args.resolveDir,args.path).replace(/\.tsx$/,'')===path.join(root,'components/Auth')?{path:path.join(root,'tests/fixtures/dashboard-auth-context.tsx')}:undefined);
   build.onResolve({filter:/firebase-client(?:\.ts)?$/},args=>path.resolve(args.resolveDir,args.path).replace(/\.ts$/,'')===path.join(root,'src/auth/firebase-client')?{path:'firebase-client',namespace:'local-auth-fixture'}:undefined);
   build.onResolve({filter:/^firebase\/auth$/},()=>({path:'firebase-auth',namespace:'local-auth-fixture'}));
-  build.onLoad({filter:/.*/,namespace:'local-auth-fixture'},args=>({loader:'js',contents:args.path==='firebase-client'?'export const auth={currentUser:null};export const app={options:{}};export const chatTestBrowserConfig=null;':`export const indexedDBLocalPersistence={};export const browserSessionPersistence={};export async function setPersistence(){};export function isSignInWithEmailLink(){return false};export function onIdTokenChanged(){return()=>{}};`}));
+  build.onLoad({filter:/.*/,namespace:'local-auth-fixture'},args=>({loader:'js',contents:args.path==='firebase-client'?'export const auth={currentUser:null};export const app={options:{}};export const chatTestBrowserConfig=null;export const chatProductionBrowserConfig=null;':`export const indexedDBLocalPersistence={};export const browserSessionPersistence={};export async function setPersistence(){};export function isSignInWithEmailLink(){return false};export function onIdTokenChanged(){return()=>{}};`}));
  },
 }]});
 const script=built.outputFiles[0].contents;

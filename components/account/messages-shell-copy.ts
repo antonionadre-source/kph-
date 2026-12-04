@@ -9,7 +9,7 @@ const languages=['de','en','es','pt','it','fr'] as const;
 export function messagesShellText(language:string,key:keyof typeof copy){return copy[key][languages.indexOf(accountLocale(language))];}
 
 /** A personal route never turns the authenticated owner into a customer. */
-export function personalOwnerMessagesEnabled(adminRoute:boolean,role:string,connectedTest:boolean){return connectedTest&&!adminRoute&&role==='admin';}
+export function personalOwnerMessagesEnabled(adminRoute:boolean,role:string,connectedMessages:boolean){return connectedMessages&&!adminRoute&&role==='admin';}
 
 /** View-only navigation can select only a booking already in the staff snapshot. */
 export function adminMessagesBooking(data:Pick<DashboardData,'session'|'bookings'>,bookingId:unknown):Booking|null{
