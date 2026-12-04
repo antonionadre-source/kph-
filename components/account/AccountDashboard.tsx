@@ -24,7 +24,7 @@ import {loadInvoiceCache,setInvoiceCacheContext} from '../../src/invoicing/sessi
 import {createBookingInvoiceClient} from '../../src/invoicing/client';
 
 export default function AccountDashboard({admin=false,onNavigate,onReady}:{admin?:boolean;onNavigate:(path:string)=>void;onReady?:(ready:boolean)=>void}){
-  const {user,loading,logout}=useAuth(),{language}=useTranslation();
+  const {user,loading,resolved=false,logout}=useAuth(),{language}=useTranslation();
   const t=(key:Parameters<typeof accountText>[1])=>accountText(language,key);
   const uid=user?.uid||'',generation=useRef(0),alive=useRef(true);
   const [storedData,setData]=useState<DashboardData|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
@@ -84,7 +84,10 @@ export default function AccountDashboard({admin=false,onNavigate,onReady}:{admin
   useEffect(()=>{onReady?.(!loading&&(!user||!user.emailVerified||Boolean(error)||!busy&&Boolean(data)));},[loading,user?.uid,user?.emailVerified,error,busy,Boolean(data),onReady]);
   const notify=useCallback((message:string)=>{if(!alive.current)return;setNotice(message);if(toastTimer.current)clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>{if(alive.current)setNotice('');},6000);},[]);
   async function signOut(){try{await connected?.signOut();setData(null);onNavigate('/login');}catch{notify(t('logoutError'));}}
-  if(loading)return admin?<div className="kr-account"><main id="main" className="loading-screen" role="status"><Icon name="loading" className="spinner" size={36}/><h1>{t('loading')}</h1></main></div>:<DashboardSkeleton language={language}/>;
+  // Keep a resolved guest's form mounted during sign-in. Unmounting it aborts
+  // its Google operation and loses password failures before they can be shown.
+  // Startup restoration and an existing identity still keep private data gated.
+  if(loading&&(user||!resolved))return admin?<div className="kr-account"><main id="main" className="loading-screen" role="status"><Icon name="loading" className="spinner" size={36}/><h1>{t('loading')}</h1></main></div>:<DashboardSkeleton language={language}/>;
   if(!user)return <AccountAuthPage mode="login" returnTo={admin?'/admin':'/dashboard'} onNavigate={onNavigate}/>;
   if(!user.emailVerified||['EMAIL_NOT_VERIFIED','EMAIL_VERIFICATION_REQUIRED'].includes(error))return <div className="kr-account"><VerificationPanel onNavigate={onNavigate}/></div>;
   if(busy||!data&&!error)return admin?<div className="kr-account"><main id="main" className="loading-screen" role="status"><Icon name="loading" className="spinner" size={36}/><h1>{t('loading')}</h1></main></div>:<DashboardSkeleton language={language} preview={auth.currentUser?.uid===uid?preview:null}/>;
