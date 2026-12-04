@@ -26,7 +26,20 @@ siguen pasando por el servidor con sesión actual, permisos y límites de uso.
 
 No desplegar reglas TEST ni dirigir la configuración a la base predeterminada.
 Conservar todos los índices existentes. Verificar las consultas de bandeja,
-mensajes, correo y mantenimiento en la base Enterprise real antes de activar.
+mensajes, correo y mantenimiento en la base indicada antes de activar.
+
+La ampliación exacta de las reglas publicadas se conserva en
+`firestore.chat-production.rules`, con la base nombrada explícitamente en
+`firebase.chat-production.json`. Este archivo preserva íntegramente las reglas
+obtenidas de la release vigente mediante la API oficial y añade únicamente las
+lecturas del chat. No usar el archivo general
+`firestore.rules` como sustitución de las reglas actuales de producción. Los
+índices se comprueban por separado para conservar todos los existentes.
+
+La base actual es Enterprise en `us-west1`. Las cinco consultas reales de bandeja,
+mensajes, avisos y limpieza de fotos respondieron 200 sin necesitar índices nuevos;
+la comprobación usó únicamente proyecciones de identificadores y no devolvió
+campos de clientes. No se sustituyeron ni borraron índices.
 
 El administrador puede iniciar una conversación de un cliente Kraken existente
 con identidad actual verificada y un perfil de producción coincidente. El
